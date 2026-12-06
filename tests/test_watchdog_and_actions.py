@@ -5,7 +5,7 @@ import shlex
 import subprocess
 import threading
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from vietdesk.actions import AndroidActions, safe_link
 from vietdesk.app import App, Device
@@ -156,6 +156,45 @@ class TrayOptionsTests(unittest.TestCase):
 
 
 class ConfirmTargetTests(unittest.TestCase):
+    def _qr_app(self):
+        app = App.__new__(App)
+        app.cancel = threading.Event()
+        app.saved = {}
+        app.status = Mock()
+        app._hide_qr = Mock()
+        app._qr_feedback = Mock()
+        app._apply_saved_profile = Mock()
+        app.show_desk_page = Mock()
+        app.use_device = Mock()
+        return app
+
+    def test_verified_qr_starts_the_session_without_changing_page(self):
+        app = self._qr_app()
+        phone = Device("192.168.1.20:32100", "Demo Phone", "adb-demo-qr")
+        app._show_pairing_result(("adb-demo-qr", phone), from_qr=True)
+        self.assertIs(app.current, phone)
+        app._apply_saved_profile.assert_called_once_with("adb-demo-qr")
+        app.use_device.assert_called_once_with(from_qr=True)
+        app.show_desk_page.assert_not_called()
+
+    def test_qr_with_a_different_identity_offers_recovery_without_control(self):
+        app = self._qr_app()
+        phone = Device("192.168.1.20:32100", "Demo Phone", "adb-demo-other")
+        with patch("vietdesk.settings.write"):
+            app._show_pairing_result(("adb-demo-qr", phone), from_qr=True)
+        self.assertIsNone(app.current)
+        self.assertEqual(app._qr_feedback.call_args.kwargs.get("action"), "recovery")
+        app.use_device.assert_not_called()
+        app.show_desk_page.assert_not_called()
+
+    def test_cancelling_qr_blocks_a_verified_result_that_arrives_late(self):
+        app = self._qr_app()
+        phone = Device("192.168.1.20:32100", "Demo Phone", "adb-demo-qr")
+        app.cancel.set()
+        app._show_pairing_result(("adb-demo-qr", phone), from_qr=True)
+        app.use_device.assert_not_called()
+        app._apply_saved_profile.assert_not_called()
+
     def test_remembered_address_cannot_start_control_without_device_identity(self):
         for reported_guid in ("", "adb-other-phone", "adb-expected-phone"):
             with self.subTest(reported_guid=reported_guid):

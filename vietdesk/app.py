@@ -149,6 +149,7 @@ class App:
         self.busy = False
         self.cancel = threading.Event()
         self.qr = None
+        self.qr_connected = False
         self.adb = None
         self.current = None
         self.session = None
@@ -644,6 +645,8 @@ class App:
 
     def toggle_pairing(self):
         if self.pairing.winfo_manager():
+            if self.qr is not None:
+                self.cancel_qr()
             self.pairing.grid_remove()
         else:
             self._open_pairing()
@@ -955,6 +958,11 @@ class App:
             generation, detail = value
             if generation != self.generation:
                 continue
+            if event == "qr_progress":
+                if self.qr is not None and not self.cancel.is_set():
+                    self.qr_display.grid_remove()
+                    self._qr_feedback("Đang ghép nối", "Đã nhận lượt quét. Đang xác minh điện thoại.")
+                continue
             if event == "capture":
                 self.active = detail
                 self.status.set(
@@ -1052,6 +1060,7 @@ class App:
                 self._pause_portal_for_preview(False)
                 if not self.session:
                     self._release_saved_device()
+                    self._mark_qr_disconnected()
                 status = (f"scrcpy đã kết thúc (mã {code}). Kiểm tra kết nối với điện thoại."
                           if code else "Cửa sổ điện thoại đã đóng.")
                 self.status.set(PREVIEW_PERMISSION_GUIDE if denied else status)
@@ -1078,17 +1087,30 @@ class App:
         self.adb.start()
         return self.adb
 
-    def _show_pairing_result(self, result):
+    def _show_pairing_result(self, result, *, from_qr=False):
         self._hide_qr()
+        if from_qr and self.cancel.is_set():
+            self._qr_feedback("Đã hủy ghép nối", "Chọn Hiện QR ghép nối để thử lại.")
+            self.status.set("Đã hủy phiên QR.")
+            return
+        if isinstance(result, Exception):
+            self._qr_feedback("Chưa ghép được điện thoại", "Kiểm tra Wi-Fi và Gỡ lỗi không dây, rồi tạo mã QR mới.",
+                              tone="Danger")
+            raise result
         paired_guid = ""
         device = result
         if isinstance(result, tuple):
             paired_guid, device = result
+        if from_qr and (not settings.valid_guid(paired_guid) or not device or device.guid != paired_guid):
+            device = None
         self.current = device
         self.session_failed = False
         if device:
             self.paired_only = False
             self._apply_saved_profile(device.guid)
+            if from_qr:
+                self.use_device(from_qr=True)
+                return
             self.status.set("Kiểm tra tên điện thoại rồi bấm Dùng thiết bị này để bắt đầu điều khiển.")
             self.pairing.grid_remove()
             self.show_desk_page("device")
@@ -1103,24 +1125,48 @@ class App:
                 self.selected_saved_guid = paired_guid
                 with suppress(OSError):
                     settings.write(self.saved)
-            self._show_pair_recovery()
-            self.status.set(
-                "Đã ghép nối thành công, nhưng chưa tự thấy cổng điều khiển. "
-                "Hãy điền ô 'IP:cổng kết nối' từ trang chính Gỡ lỗi không dây."
-            )
+            message = "VietDesk chưa xác minh được cổng kết nối. Lấy IP và cổng ở trang chính Gỡ lỗi không dây."
+            if from_qr:
+                self._qr_feedback("Đã ghép · Chưa kết nối", message, action="recovery")
+            else:
+                self._show_pair_recovery()
+            self.status.set(message)
         else:
+            if from_qr:
+                self._qr_feedback("Chưa nhận được lượt quét", "Tạo mã QR mới và quét từ điện thoại muốn dùng.")
             self.status.set(
                 "Chưa thấy thiết bị phản hồi. Nếu điện thoại đã báo kết nối, hãy bấm 'Nhận điện thoại đang kết nối'."
             )
 
-    def _resolve(self, adb, guid, until):
+    def _resolve(self, adb, guid, until, *, strict=False):
         while guid and time.monotonic() < until and not self.cancel.is_set():
             serial = adb.resolve(guid)
             if serial:
-                device = self._device(adb, serial, fallback_guid=guid)
+                device = self._device(adb, serial, fallback_guid="" if strict else guid)
                 if device.guid == guid:
                     return device
             self.cancel.wait(0.4)
+        return None
+
+    def _find_paired_device(self, adb, guid, wait, *, last_endpoint="", strict=False):
+        if not settings.valid_guid(guid):
+            return None
+        with suppress(OSError, RuntimeError, subprocess.TimeoutExpired):
+            found = self._resolve(adb, guid, time.monotonic() + wait, strict=strict)
+            if found and not self.cancel.is_set():
+                return found
+        discovered = ""
+        if not self.cancel.is_set():
+            with suppress(OSError, RuntimeError, subprocess.TimeoutExpired):
+                discovered = adb.discovered_endpoint(guid)
+        for address in dict.fromkeys((discovered, last_endpoint)):
+            if self.cancel.is_set():
+                break
+            if address:
+                with suppress(ValueError, OSError, RuntimeError, subprocess.TimeoutExpired):
+                    device = self._device(adb, adb.connect(address))
+                    if device.guid == guid and not self.cancel.is_set():
+                        return device
         return None
 
     @staticmethod
@@ -1180,21 +1226,7 @@ class App:
         self.status.set(f"Đang tìm lại {model} trên mạng Wi-Fi nội bộ (kể cả khi IP hoặc cổng đã đổi)…")
 
         def work():
-            adb = self._start_adb()
-            with suppress(OSError, RuntimeError, subprocess.TimeoutExpired):
-                found = self._resolve(adb, guid, time.monotonic() + 3)
-                if found:
-                    return found
-            discovered = ""
-            with suppress(OSError, RuntimeError, subprocess.TimeoutExpired):
-                discovered = adb.discovered_endpoint(guid)
-            for address in dict.fromkeys((discovered, last_endpoint)):
-                if address:
-                    with suppress(ValueError, OSError, RuntimeError, subprocess.TimeoutExpired):
-                        device = self._device(adb, adb.connect(address))
-                        if device.guid == guid:
-                            return device
-            return None
+            return self._find_paired_device(self._start_adb(), guid, 3, last_endpoint=last_endpoint)
 
         def done(device):
             if not device or device.guid != guid:
@@ -1218,34 +1250,58 @@ class App:
         return image.zoom(4)
 
     def show_qr(self):
+        if self.busy or self.session or self.preview_process:
+            return
         name, password, data = qr_invitation()
         self.qr = self.qr_image(data)
         self.qr_display.configure(image=self.qr)
         self.qr_display.grid()
-        self.qr_hint.set("Đang chờ quét · Mã dùng một lần.")
+        self._qr_feedback("Mã QR ghép nối", "Đang chờ quét · Mã dùng một lần.")
         self.cancel_button.configure(state="normal")
         self.cancel.clear()
         self.status.set("Quét mã bằng mục 'Ghép nối thiết bị bằng mã QR' trong Gỡ lỗi không dây.")
+        generation = self.generation
 
         def work():
-            adb = self._start_adb()
-            until = time.monotonic() + 100
-            while time.monotonic() < until and not self.cancel.is_set():
-                matches = [service for service in adb.services() if service.kind == PAIRING and service.name == name]
-                if self.cancel.is_set():
-                    break
-                if len(matches) == 1:
-                    guid = adb.pair(matches[0].address, password)
-                    return guid or "paired", self._resolve(adb, guid, time.monotonic() + 7)
-                self.cancel.wait(0.55)
+            try:
+                adb = self._start_adb()
+                until = time.monotonic() + 100
+                while time.monotonic() < until and not self.cancel.is_set():
+                    addresses = {service.address for service in adb.services()
+                                 if service.kind == PAIRING and service.name == name}
+                    if self.cancel.is_set():
+                        break
+                    if len(addresses) == 1:
+                        self.inbox.put(("qr_progress", (generation, None)))
+                        guid = adb.pair(addresses.pop(), password)
+                        device = self._find_paired_device(adb, guid, 3, strict=True)
+                        return guid or "paired", device
+                    self.cancel.wait(0.55)
+            except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired) as error:
+                return error
             return "", None
 
-        self._submit(work, self._show_pairing_result)
+        self._submit(work, lambda result: self._show_pairing_result(result, from_qr=True))
+
+    def _qr_feedback(self, title, message, *, tone="Muted", action=None):
+        self.qr_connected = tone == "Success"
+        self.qr_title.set(title)
+        self.qr_hint.set(message)
+        self.qr_hint_label.configure(style=f"{tone}.PairPreview.TLabel")
+        for name, button in (("retry", self.qr_retry_button), ("recovery", self.qr_recovery_button)):
+            if action == name:
+                button.surface.grid()
+            else:
+                button.surface.grid_remove()
+
+    def _mark_qr_disconnected(self):
+        if self.qr_connected:
+            self._qr_feedback("Đã ngắt kết nối", "Chọn Kết nối lại để dùng điện thoại đã lưu.")
 
     def _hide_qr(self):
         self.qr_display.configure(image="")
         self.qr_display.grid_remove()
-        self.qr_hint.set("Mã hiển thị sau khi bạn bấm Hiện QR.")
+        self._qr_feedback("Mã QR ghép nối", "Mã hiển thị sau khi bạn bấm Hiện QR.")
         self.qr = None
         self.cancel_button.configure(state="disabled")
 
@@ -1360,9 +1416,12 @@ class App:
 
         self._submit(work, done)
 
-    def use_device(self):
+    def use_device(self, *, from_qr=False):
         if not self.current or self.busy:
             return
+        if from_qr:
+            self._qr_feedback("Đang kết nối", f"Đã xác minh {self.current.model}. Đang mở phiên điều khiển.")
+            self.status.set("Đang kết nối điện thoại vừa quét QR…")
         self.outage = None
         if self.test_mode_var.get():
             self.test_mode_var.set(False)
@@ -1388,30 +1447,40 @@ class App:
             self.inbox.put((name, (generation, value)))
 
         def work():
-            bundle = runtime()
-            if self.wayland:
-                window = preview.launch(self.adb, bundle, serial, screen_off=screen_off,
-                                        audio=with_audio, input_denied=input_denied)
-                return None, None, window
-            _, server, _ = bundle
-            if sys.platform == "win32":
-                from .win_input import WindowsInput as Capture
-            else:
-                from .x11_input import X11Input as Capture
-            session = Session(self.adb, serial, server, notify, clipboard_autosync=want_autosync)
             try:
+                bundle = runtime()
+                if self.wayland:
+                    window = preview.launch(self.adb, bundle, serial, screen_off=screen_off,
+                                            audio=with_audio, input_denied=input_denied)
+                    return None, None, window
+                _, server, _ = bundle
+                if sys.platform == "win32":
+                    from .win_input import WindowsInput as Capture
+                else:
+                    from .x11_input import X11Input as Capture
+                session = Session(self.adb, serial, server, notify, clipboard_autosync=want_autosync)
                 session.start()
-            except (RuntimeError, OSError, subprocess.TimeoutExpired) as error:
+            except (RuntimeError, OSError, ValueError, ImportError, subprocess.TimeoutExpired) as error:
                 return error
             return session, Capture, None
 
         def done(result):
             if isinstance(result, Exception):
                 self.session_failed = True
+                if from_qr:
+                    self._qr_feedback("Đã ghép · Chưa kết nối",
+                                      "Mở khóa điện thoại và kiểm tra Gỡ lỗi không dây, rồi thử kết nối lại.",
+                                      tone="Danger", action="retry")
                 raise result
             session, controller, window = result
-            if generation != self.generation or (session and session.closed.is_set()):
+            if generation != self.generation:
                 self.executor.submit(self._close_running, session, window)
+                return
+            if session and session.closed.is_set():
+                self.executor.submit(self._close_running, session, window)
+                if from_qr:
+                    self._qr_feedback("Điện thoại vừa ngắt kết nối", "Kiểm tra Wi-Fi và thử kết nối lại.",
+                                      tone="Danger", action="retry")
                 self.status.set("Android vừa ngắt phiên ngay sau khi mở. Hãy kiểm tra lại kết nối rồi thử lại.")
                 return
             self.session, self.preview_process = session, window
@@ -1436,7 +1505,10 @@ class App:
             self.low_batt_tracker.reset()
             self.next_telemetry_at = 0.0
             self.next_notif_at = time.monotonic() + 1.5
-            self.pairing.grid_remove()
+            if from_qr:
+                self._qr_feedback("Đã kết nối", f"{self.current.model} đã sẵn sàng điều khiển.", tone="Success")
+            else:
+                self.pairing.grid_remove()
             if self.monitor_missing:
                 self.status.set(
                     "Đã kết nối điện thoại. Cổng mép tạm dừng vì màn hình đã chọn đang ngắt kết nối."
@@ -2112,6 +2184,7 @@ class App:
         session, window = self.session, self.preview_process
         self.session = self.preview_process = self.preview_input_denied = None
         self._release_saved_device()
+        self._mark_qr_disconnected()
         return session, window
 
     def _release_saved_device(self):

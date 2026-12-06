@@ -39,7 +39,7 @@ sh ./setup-ubuntu.sh
 
 1. Kết nối hai máy vào cùng mạng Wi‑Fi. Trên Android, mở **Tùy chọn nhà phát triển → Gỡ lỗi không dây**.
 2. Trong VietDesk, chọn **Ghép máy mới → Quét QR → Hiện QR ghép nối**. Trên Android, chọn **Ghép nối thiết bị bằng mã QR** rồi quét. Bạn cũng có thể dùng tab **Nhập mã 6 số** hoặc chuyển từ cáp USB trong tab **Đã ghép / USB**.
-3. Kiểm tra tên điện thoại trong mục **Thiết bị**, rồi chọn **Dùng thiết bị này**. Những lần sau, dùng **Kết nối lại** để VietDesk tìm điện thoại đã lưu.
+3. Sau khi quét QR, VietDesk xác minh đúng điện thoại, tự kết nối và hiện **Đã kết nối** ngay trong khung ghép máy. Khi nhập mã sáu số hoặc địa chỉ thủ công, kiểm tra tên máy rồi chọn **Dùng thiết bị này**. Những lần sau, dùng **Kết nối lại** để tìm điện thoại đã lưu.
 4. Trong **Bàn làm việc**, chọn **Bên trái** hoặc **Bên phải**. Kéo hình điện thoại để đặt vạch chuyển chuột. Giữ chuột một nhịp ở mép đã chọn để sang điện thoại. Nhấn **F12** hoặc lắc nhanh chuột trái–phải để về laptop.
 5. Muốn chia sẻ văn bản, bật **Chia sẻ văn bản tự động** trong mục **Sao chép và dán**. Cài đặt được lưu riêng cho từng điện thoại.
 

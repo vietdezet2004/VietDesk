@@ -39,7 +39,7 @@ Cửa sổ Windows có thanh điều hướng bên trái và vùng nội dung co
 
 **Ghép máy mới** mở ngăn kéo có ba tab.
 
-- **Quét QR** có hướng dẫn mở trình quét trong trang Gỡ lỗi không dây của Android. Phiên tìm QR có thời hạn 100 giây.
+- **Quét QR** có hướng dẫn mở trình quét trong trang Gỡ lỗi không dây của Android. Sau khi xác minh đúng định danh của máy đã quét, VietDesk tự mở phiên điều khiển và báo kết quả trong cùng khung. Phiên tìm QR có thời hạn 100 giây.
 - **Nhập mã 6 số** dùng địa chỉ ghép và mã do Android hiển thị.
 - **Đã ghép / USB** dùng địa chỉ kết nối, tìm điện thoại đã kết nối hoặc chuyển thiết bị đang cắm USB sang Wi‑Fi sau khi bấm nút.
 

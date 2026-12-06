@@ -321,7 +321,7 @@ def _pair_qr(app, page):
     for index, (title, detail) in enumerate((
         ("Kiểm tra Wi-Fi", "Kết nối laptop và điện thoại vào cùng mạng."),
         ("Mở Gỡ lỗi không dây", "Trên Android, vào Tùy chọn nhà phát triển."),
-        ("Quét mã từ điện thoại", "Chọn Ghép nối thiết bị bằng mã QR, rồi kiểm tra tên máy trong VietDesk."),
+        ("Quét mã từ điện thoại", "Chọn Ghép nối thiết bị bằng mã QR. VietDesk sẽ xác minh và kết nối ngay tại đây."),
     ), 1):
         step = ttk.Frame(instructions, style="Card.TFrame")
         step.pack(fill="x", pady=(0, 10))
@@ -345,15 +345,27 @@ def _pair_qr(app, page):
 
     preview = _card(page, background=theme.SURFACE, fill=theme.SOFT, padding=14)
     preview.columnconfigure(0, weight=1)
-    _label(preview, "Mã QR ghép nối", style="PairPreview.TLabel", font=("TkDefaultFont", 11, "bold")).grid(
-        row=0, column=0, pady=(0, 7),
-    )
+    app.qr_title = tk.StringVar(value="Mã QR ghép nối")
+    _label(preview, textvariable=app.qr_title, style="PairPreview.TLabel",
+           font=("TkDefaultFont", 11, "bold")).grid(row=0, column=0, pady=(0, 7))
     app.qr_display = _label(preview, style="PairPreview.TLabel")
     app.qr_display.grid(row=1, column=0, pady=(0, 8))
     app.qr_display.grid_remove()
     app.qr_hint = tk.StringVar(value="Mã hiển thị sau khi bạn bấm Hiện QR.")
-    _label(preview, textvariable=app.qr_hint, style="Muted.PairPreview.TLabel",
-           wraplength=210, anchor="center", justify="center").grid(row=2, column=0, sticky="ew")
+    app.qr_hint_label = _label(preview, textvariable=app.qr_hint, style="Muted.PairPreview.TLabel",
+                              wraplength=210, anchor="center", justify="center")
+    app.qr_hint_label.grid(row=2, column=0, sticky="ew")
+    app.qr_retry_button = _RoundedButton(
+        preview, text="Thử kết nối lại", command=lambda: app.use_device(from_qr=True),
+        style="Accent.TButton", background=theme.SOFT,
+    )
+    app.qr_recovery_button = _RoundedButton(
+        preview, text="Nhập địa chỉ kết nối", command=app._show_pair_recovery,
+        style="Tile.TButton", background=theme.SOFT,
+    )
+    for button in (app.qr_retry_button, app.qr_recovery_button):
+        button.surface.grid(row=3, column=0, pady=(10, 0))
+        button.surface.grid_remove()
 
     page.columnconfigure(0, weight=1)
     instructions.grid(row=0, column=0, sticky="new")

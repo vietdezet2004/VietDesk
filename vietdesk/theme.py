@@ -53,6 +53,8 @@ def apply(root):
               bordercolor=[("selected", ACCENT)], expand=[("selected", (0, 0, 0, 0))])
     style.configure("PairPreview.TLabel", background=SOFT, foreground=TEXT)
     style.configure("Muted.PairPreview.TLabel", foreground=MUTED)
+    style.configure("Success.PairPreview.TLabel", foreground=ACCENT)
+    style.configure("Danger.PairPreview.TLabel", foreground=DANGER)
     style.configure("Pair.TEntry", fieldbackground=BACKGROUND, padding=(9, 7))
     style.map("Pair.TEntry", bordercolor=[("focus", ACCENT)])
     style.configure("Accent.TButton", background=ACCENT, foreground=ACCENT_INK, padding=(12, 8),
