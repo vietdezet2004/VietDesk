@@ -10,7 +10,7 @@ from vietdesk.actions import AndroidActions, safe_link
 from vietdesk.app import App
 from vietdesk.preview import command
 from vietdesk.session import Session
-from vietdesk.settings import get_profile
+from vietdesk.settings import get_profile, update_profile
 
 
 class WatchdogTests(unittest.TestCase):
@@ -141,3 +141,42 @@ class TrayOptionsTests(unittest.TestCase):
         options = dict(app.tray_options())
         self.assertIsNone(options["Ngắt kết nối"])
         self.assertIsNone(options["Tiếp tục Clipboard chung"])
+
+
+class ConfirmTargetTests(unittest.TestCase):
+    def test_remembered_address_cannot_start_control_without_device_identity(self):
+        for reported_guid in ("", "adb-other-phone", "adb-expected-phone"):
+            with self.subTest(reported_guid=reported_guid):
+                app = App.__new__(App)
+                address = "192.168.1.20:32100"
+                app.saved = update_profile({}, "adb-expected-phone", last_endpoint=address)
+                app.cancel = threading.Event()
+                app.status = Mock()
+                app._apply_saved_profile = Mock()
+                app._resolve = Mock(return_value=None)
+                app._start_adb = Mock()
+                app._start_adb.return_value.connect.return_value = address
+                app._start_adb.return_value.run.side_effect = ("Android fixture", reported_guid)
+                app._show_pair_recovery = Mock()
+                app._show_pairing_result = Mock()
+                app.use_device = Mock()
+                app._submit = lambda work, done: done(work())
+                app.connect_saved()
+                if reported_guid == "adb-expected-phone":
+                    app.use_device.assert_called_once_with()
+                else:
+                    app.use_device.assert_not_called()
+                    app._show_pair_recovery.assert_called_once_with()
+
+    def test_usb_switch_refuses_to_pick_first_of_multiple_phones(self):
+        app = App.__new__(App)
+        app.cancel = threading.Event()
+        app.status = Mock()
+        app._start_adb = Mock()
+        app._start_adb.return_value.connected_usb.return_value = ["demo-usb-1", "demo-usb-2"]
+        app._submit = Mock()
+        app.bridge_usb_wifi()
+        work, _ = app._submit.call_args.args
+        with self.assertRaises(RuntimeError):
+            work()
+        app._start_adb.return_value.bridge_usb_to_wifi.assert_not_called()

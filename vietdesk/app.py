@@ -695,13 +695,6 @@ class App:
         self.portal_label.configure(text=text)
         self.delay_label.configure(text=f"{round(self.portal_delay.get())} ms")
 
-    @staticmethod
-    def _entry(panel, label, row, **options):
-        ttk.Label(panel, text=label).grid(row=row, column=0, sticky="w", pady=2)
-        entry = ttk.Entry(panel, **options)
-        entry.grid(row=row, column=1, sticky="ew", padx=8, pady=2)
-        return entry
-
     def _update(self):
         connected = bool((self.session and not self.session.closed.is_set()) or self.preview_process)
         saved_guid = settings.active_guid(self.saved)
@@ -1051,7 +1044,7 @@ class App:
         if device:
             self.paired_only = False
             self._apply_saved_profile(device.guid)
-            self.status.set("Đã nhận ra điện thoại. Bấm 'Dùng thiết bị này' để bắt đầu điều khiển và dùng Clipboard chung.")
+            self.status.set("Kiểm tra tên điện thoại rồi bấm Dùng thiết bị này để bắt đầu điều khiển.")
             self.pairing.grid_remove()
             self.show_desk_page("device")
             self.root.after_idle(self.confirm.focus_set)
@@ -1112,14 +1105,14 @@ class App:
                 return found
             if last_endpoint:
                 with suppress(ValueError, RuntimeError, subprocess.TimeoutExpired):
-                    return self._device(adb, adb.connect(last_endpoint), fallback_guid=guid)
+                    return self._device(adb, adb.connect(last_endpoint))
             return None
 
         def done(device):
-            if not device or (device.guid and device.guid != guid):
+            if not device or device.guid != guid:
                 self._show_pair_recovery()
                 self.status.set(
-                    f"Chưa tìm thấy {model} trên Wi-Fi. Hãy mở Gỡ lỗi không dây trên điện thoại hoặc nhập 'IP:cổng kết nối'."
+                    f"Chưa xác minh được {model} trên Wi-Fi. Hãy nhận máy đang kết nối hoặc nhập IP:cổng kết nối rồi kiểm tra tên máy."
                 )
                 return
             self._show_pairing_result(device)
@@ -1141,6 +1134,7 @@ class App:
         self.qr = self.qr_image(data)
         self.qr_display.configure(image=self.qr)
         self.qr_display.grid()
+        self.qr_hint.set("Đang chờ quét · Mã dùng một lần.")
         self.cancel_button.configure(state="normal")
         self.cancel.clear()
         self.status.set("Quét mã bằng mục 'Ghép nối thiết bị bằng mã QR' trong Gỡ lỗi không dây.")
@@ -1163,6 +1157,7 @@ class App:
     def _hide_qr(self):
         self.qr_display.configure(image="")
         self.qr_display.grid_remove()
+        self.qr_hint.set("Mã hiển thị sau khi bạn bấm Hiện QR.")
         self.qr = None
         self.cancel_button.configure(state="disabled")
 
@@ -1847,6 +1842,8 @@ class App:
                 raise RuntimeError(
                     "Chưa thấy điện thoại nào đang cắm cáp USB (hoặc chưa bấm Cho phép Gỡ lỗi USB trên màn hình ĐT)."
                 )
+            if len(usb_list) != 1:
+                raise RuntimeError("Đang cắm nhiều điện thoại. Chỉ giữ cáp của máy bạn muốn chuyển sang Wi-Fi.")
             usb_serial = usb_list[0]
             wifi_endpoint = adb.bridge_usb_to_wifi(usb_serial)
             return self._device(adb, wifi_endpoint, fallback_guid=usb_profile_guid(usb_serial))

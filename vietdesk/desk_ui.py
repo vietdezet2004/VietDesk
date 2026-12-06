@@ -35,16 +35,15 @@ def rounded_box(canvas, left, top, right, bottom, radius, **options):
     return canvas.create_polygon(points, **options)
 
 
-def _card(parent):
-    frame = ttk.Frame(parent, padding=16)
-    background = theme.SURFACE if isinstance(parent, ttk.Notebook) else theme.BACKGROUND
+def _card(parent, *, background=theme.BACKGROUND, fill=theme.SURFACE, padding=16):
+    frame = ttk.Frame(parent, padding=padding)
     canvas = _backdrop(frame, background)
 
     def paint(event):
         canvas.delete("all")
         if event.width > 1 and event.height > 1:
             rounded_box(canvas, 1, 1, event.width - 1, event.height - 1, 15,
-                        fill=theme.SURFACE, outline=theme.OUTLINE)
+                        fill=fill, outline=theme.OUTLINE)
 
     canvas.bind("<Configure>", paint)
     return frame
@@ -260,53 +259,112 @@ def _place(card, row, column, span, *, parent=None):
 def _pairing(app, panel):
     frame = app.pairing = _card(panel)
     frame.grid(row=1, column=0, sticky="ew", pady=(0, 10))
-    _heading(frame, "Ghép máy mới").pack(anchor="w", pady=(0, 8))
-    tabs = app.pair_tabs = ttk.Notebook(frame)
+    _heading(frame, "Ghép máy mới").pack(anchor="w")
+    _wrapped(frame, "Chọn một cách ghép nối với điện thoại Android.").pack_configure(pady=(4, 13))
+    tabs = app.pair_tabs = ttk.Notebook(frame, style="Pair.TNotebook")
     tabs.pack(fill="x")
-    qr = _card(tabs)
+    tabs.enable_traversal()
+    qr = _pair_tab(tabs)
     tabs.add(qr, text="Quét QR")
-    _wrapped(qr, "1. Kết nối laptop và điện thoại vào cùng Wi-Fi.\n"
-                 "2. Trên Android, mở Tùy chọn nhà phát triển → Gỡ lỗi không dây.\n"
-                 "3. Chọn Ghép nối thiết bị bằng mã QR để mở trình quét.")
-    controls = ttk.Frame(qr, style="Card.TFrame")
-    controls.pack(fill="x", pady=(8, 0))
-    app.qr_button = ttk.Button(controls, text="Hiện QR ghép nối", command=app.show_qr)
-    app.qr_button.pack(side="left")
-    app.cancel_button = ttk.Button(controls, text="Hủy QR", command=app.cancel_qr, state="disabled")
-    app.cancel_button.pack(side="left", padx=6)
-    qr_output = ttk.Frame(qr, style="Card.TFrame")
-    qr_output.pack(fill="x")
-    app.qr_display = _label(qr_output)
-    app.qr_display.grid(row=0, column=0, pady=4)
-    app.qr_display.grid_remove()
+    _pair_qr(app, qr)
 
-    code = _card(tabs)
+    code = _pair_tab(tabs)
     tabs.add(code, text="Nhập mã 6 số")
-    _wrapped(code, "Trên Android, chọn Ghép nối thiết bị bằng mã ghép nối để xem địa chỉ và mã 6 số.")
+    _label(code, "Ghép bằng mã từ điện thoại", style="Strong.Card.TLabel").pack(anchor="w")
+    _wrapped(code, "Trong Gỡ lỗi không dây, chọn Ghép nối thiết bị bằng mã ghép nối.")
     fields = ttk.Frame(code, style="Card.TFrame")
-    fields.pack(fill="x", pady=(8, 0))
-    fields.columnconfigure(1, weight=1)
-    app.pair_address = app._entry(fields, "IP:cổng ghép", 0)
-    app.pair_code = app._entry(fields, "Mã sáu số", 1, show="•")
-    app.pair_button = ttk.Button(code, text="Ghép bằng mã", command=app.pair_by_code)
-    app.pair_button.pack(anchor="w", pady=(8, 0))
+    fields.pack(fill="x", pady=(12, 0))
+    fields.columnconfigure(0, weight=3)
+    fields.columnconfigure(1, weight=2)
+    app.pair_address = _pair_field(fields, "IP:cổng ghép", 0, padx=(0, 10))
+    app.pair_code = _pair_field(fields, "Mã sáu số", 1, show="•")
+    app.pair_button = _RoundedButton(code, text="Ghép bằng mã", command=app.pair_by_code, style="Accent.TButton")
+    app.pair_button.surface.pack(anchor="w", pady=(12, 0))
 
-    recovery = app.pair_recovery = _card(tabs)
+    recovery = app.pair_recovery = _pair_tab(tabs)
     tabs.add(recovery, text="Đã ghép / USB")
+    _label(recovery, "Kết nối lại hoặc dùng cáp USB", style="Strong.Card.TLabel").pack(anchor="w")
     _wrapped(recovery, "Nếu đã ghép, lấy IP và cổng ở trang chính Gỡ lỗi không dây. "
-                       "Nếu đang cắm cáp, có thể chuyển kết nối USB sang Wi-Fi.")
+                       "Nếu dùng USB, chỉ cắm điện thoại bạn muốn chuyển sang Wi-Fi.")
     fields = ttk.Frame(recovery, style="Card.TFrame")
-    fields.pack(fill="x", pady=(8, 0))
-    fields.columnconfigure(1, weight=1)
-    app.connect_address = app._entry(fields, "IP:cổng kết nối", 0)
+    fields.pack(fill="x", pady=(12, 0))
+    fields.columnconfigure(0, weight=1)
+    app.connect_address = _pair_field(fields, "IP:cổng kết nối", 0)
     controls = ttk.Frame(recovery, style="Card.TFrame")
-    controls.pack(fill="x", pady=(8, 0))
+    controls.pack(fill="x", pady=(10, 0))
     app.connect_button, app.find_button, app.usb_bridge_button = _buttons(controls, (
         ("Kết nối thiết bị đã ghép", app.connect_known),
         ("Nhận máy đang kết nối", app.find_connected),
         ("Chuyển USB sang Wi-Fi", app.bridge_usb_wifi),
     ), 2)
     frame.grid_remove()
+
+
+def _pair_tab(tabs):
+    return ttk.Frame(tabs, style="Card.TFrame", padding=(4, 15, 4, 3))
+
+
+def _pair_field(parent, label, column, *, padx=0, **options):
+    _label(parent, label, style="Strong.Card.TLabel").grid(row=0, column=column, sticky="w", padx=padx)
+    entry = ttk.Entry(parent, style="Pair.TEntry", width=12, **options)
+    entry.grid(row=1, column=column, sticky="ew", padx=padx, pady=(5, 0))
+    return entry
+
+
+def _pair_qr(app, page):
+    instructions = ttk.Frame(page, style="Card.TFrame")
+    for index, (title, detail) in enumerate((
+        ("Kiểm tra Wi-Fi", "Kết nối laptop và điện thoại vào cùng mạng."),
+        ("Mở Gỡ lỗi không dây", "Trên Android, vào Tùy chọn nhà phát triển."),
+        ("Quét mã từ điện thoại", "Chọn Ghép nối thiết bị bằng mã QR, rồi kiểm tra tên máy trong VietDesk."),
+    ), 1):
+        step = ttk.Frame(instructions, style="Card.TFrame")
+        step.pack(fill="x", pady=(0, 10))
+        number = tk.Canvas(step, width=25, height=25, borderwidth=0, highlightthickness=0,
+                           background=theme.SURFACE, takefocus=False)
+        number.create_oval(1, 1, 24, 24, fill=theme.SELECTED, outline="")
+        number.create_text(12, 12, text=str(index), fill=theme.ACCENT, font=("TkDefaultFont", 9, "bold"))
+        number.pack(side="left", anchor="n", padx=(0, 9))
+        copy = ttk.Frame(step, style="Card.TFrame")
+        copy.pack(side="left", fill="x", expand=True)
+        _label(copy, title, style="Strong.Card.TLabel").pack(anchor="w")
+        _wrapped(copy, detail).pack_configure(pady=(2, 0))
+
+    controls = ttk.Frame(instructions, style="Card.TFrame")
+    controls.pack(anchor="w")
+    app.qr_button = _RoundedButton(controls, text="Hiện QR ghép nối", command=app.show_qr, style="Accent.TButton")
+    app.qr_button.surface.pack(side="left")
+    app.cancel_button = _RoundedButton(controls, text="Hủy QR", command=app.cancel_qr,
+                                       style="Tile.TButton", state="disabled")
+    app.cancel_button.surface.pack(side="left", padx=(6, 0))
+
+    preview = _card(page, background=theme.SURFACE, fill=theme.SOFT, padding=14)
+    preview.columnconfigure(0, weight=1)
+    _label(preview, "Mã QR ghép nối", style="PairPreview.TLabel", font=("TkDefaultFont", 11, "bold")).grid(
+        row=0, column=0, pady=(0, 7),
+    )
+    app.qr_display = _label(preview, style="PairPreview.TLabel")
+    app.qr_display.grid(row=1, column=0, pady=(0, 8))
+    app.qr_display.grid_remove()
+    app.qr_hint = tk.StringVar(value="Mã hiển thị sau khi bạn bấm Hiện QR.")
+    _label(preview, textvariable=app.qr_hint, style="Muted.PairPreview.TLabel",
+           wraplength=210, anchor="center", justify="center").grid(row=2, column=0, sticky="ew")
+
+    page.columnconfigure(0, weight=1)
+    instructions.grid(row=0, column=0, sticky="new")
+    preview.grid(row=1, column=0, sticky="ew", pady=(14, 0))
+    wide = False
+
+    def arrange(event):
+        nonlocal wide
+        split = event.width >= 540
+        if split == wide:
+            return
+        wide = split
+        preview.grid(row=0 if split else 1, column=1 if split else 0, sticky="new",
+                     padx=(18, 0) if split else 0, pady=0 if split else (14, 0))
+
+    page.bind("<Configure>", arrange)
 
 
 def _portal(app, parent):

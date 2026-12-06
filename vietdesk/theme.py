@@ -41,6 +41,20 @@ def apply(root):
     style.configure("Brand.Card.TLabel", font=("TkDefaultFont", 18, "bold"))
     style.configure("Heading.Card.TLabel", font=("TkDefaultFont", 12, "bold"))
     style.configure("Strong.Card.TLabel", font=("TkDefaultFont", 10, "bold"))
+    style.configure("Pair.TNotebook", background=SURFACE, borderwidth=0, tabmargins=(0, 0, 0, 0))
+    style.configure("Pair.TNotebook.Tab", background=SOFT, foreground=MUTED, padding=(12, 8),
+                    bordercolor=OUTLINE, lightcolor=SOFT, darkcolor=SOFT,
+                    font=("TkDefaultFont", 10, "bold"))
+    style.map("Pair.TNotebook.Tab",
+              background=[("selected", SELECTED), ("active", OUTLINE)],
+              foreground=[("selected", ACCENT), ("active", TEXT)],
+              padding=[("selected", (12, 8)), ("!selected", (12, 8))],
+              lightcolor=[("selected", SELECTED), ("!selected", SOFT)],
+              bordercolor=[("selected", ACCENT)], expand=[("selected", (0, 0, 0, 0))])
+    style.configure("PairPreview.TLabel", background=SOFT, foreground=TEXT)
+    style.configure("Muted.PairPreview.TLabel", foreground=MUTED)
+    style.configure("Pair.TEntry", fieldbackground=BACKGROUND, padding=(9, 7))
+    style.map("Pair.TEntry", bordercolor=[("focus", ACCENT)])
     style.configure("Accent.TButton", background=ACCENT, foreground=ACCENT_INK, padding=(12, 8),
                     font=("TkDefaultFont", 10, "bold"), focuscolor=ACCENT_INK,
                     bordercolor=ACCENT, lightcolor=ACCENT, darkcolor=ACCENT)
