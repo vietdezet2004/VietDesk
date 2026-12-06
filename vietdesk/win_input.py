@@ -350,9 +350,10 @@ class WindowsInput:
                     and now >= self.rearm_at
                     and not self.block_portal.is_set()
                     and not self.preview_open.is_set()
-                    and not self._dragging_or_modified()
                 ):
                     zone = self._edge_zone(x, y)
+                    if zone == "portal" and self._dragging_or_modified():
+                        zone = None
                     if self.test_mode and zone == "corner":
                         self._emit_probe("corner", now)
                     was_waiting = self.portal.since is not None

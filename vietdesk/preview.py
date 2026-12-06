@@ -9,7 +9,8 @@ from .actions import checked_package
 
 def command(scrcpy, serial, *, screen_off=False, autosync=False, package=None, audio=False, audio_dup=False):
     args = [str(scrcpy), "--serial=" + serial, "--mouse=sdk", "--keyboard=sdk",
-            "--no-mouse-hover", "--mouse-bind=bhsn:++++", "--window-title=VietDesk · Điều khiển Android"]
+            "--no-mouse-hover", "--mouse-bind=bhsn:++++", "--max-size=1920",
+            "--window-title=VietDesk · Điều khiển Android"]
     if audio:
         args.append("--audio-codec=opus")
         if audio_dup:

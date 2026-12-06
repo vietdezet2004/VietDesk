@@ -154,9 +154,10 @@ class Session:
             if self.closed.is_set():
                 return
             if operation == "move" and self.events and self.events[-1][0] == "move":
-                _, dx, dy = self.events.pop()
-                self.events.append(("move", max(-2048, min(2048, dx + args[0])),
-                                    max(-2048, min(2048, dy + args[1]))))
+                _, dx, dy = self.events[-1]
+                self.events[-1] = ("move", max(-2048, min(2048, dx + args[0])),
+                                   max(-2048, min(2048, dy + args[1])))
+                return
             elif len(self.events) < 128:
                 self.events.append((operation, *args))
             elif operation == "move":
@@ -170,6 +171,8 @@ class Session:
         name, *args = event
         if name == "move":
             dx, dy = args
+            if -127 <= dx <= 127 and -127 <= dy <= 127:
+                return wire.mouse(self.buttons, dx, dy) if dx or dy else b""
             frames = bytearray()
             while dx or dy:
                 a, b = max(-127, min(127, dx)), max(-127, min(127, dy))
