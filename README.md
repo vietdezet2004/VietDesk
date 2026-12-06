@@ -90,3 +90,15 @@ Chạy bộ kiểm thử từ thư mục repo sau khi cài môi trường. Trên
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
+
+### Đo hiệu năng trên Windows
+
+Chạy bài đo từ thư mục mã nguồn. Bài đo mở VietDesk với hồ sơ mô phỏng, không kết nối điện thoại và chỉ in số liệu ra màn hình.
+
+```powershell
+.\.venv\Scripts\python.exe -m tests.benchmark_ui --idle-seconds 4 --iterations 150
+```
+
+Kết quả gồm thời gian dựng cửa sổ Tk, mức CPU khi rảnh, thời gian cập nhật giao diện và thời gian vẽ bản đồ khi thay đổi vị trí điện thoại. Mức CPU tính theo một lõi. Để so sánh giữa hai phiên bản, giữ cùng chiều rộng cửa sổ, chạy ba lần rồi lấy giá trị ở giữa.
+
+Khi cần đo trên điện thoại thật, dùng **Task Manager** để xem CPU và RAM của tiến trình VietDesk và `scrcpy.exe` khi rảnh, khi điều khiển qua mép và khi mở cửa sổ điện thoại. Để đo độ trễ, quay cả thao tác chuột và phản hồi trên màn hình bằng camera có tốc độ khung hình cố định, rồi lấy số khung hình chênh lệch chia cho FPS của camera.

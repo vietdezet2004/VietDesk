@@ -194,6 +194,7 @@ class App:
         self.stage_var = tk.StringVar()
         self.hint_var = tk.StringVar()
         self.map_state = "Chưa kết nối"
+        self._portal_rendered = None
         self.device_label = tk.StringVar(value="Chưa chọn thiết bị")
         self.telemetry_var = tk.StringVar(value="")
         self.clip_state_var = tk.StringVar()
@@ -657,51 +658,74 @@ class App:
 
     def draw_portal(self, *_):
         c = self.portal_map
-        c.configure(background=theme.SURFACE)
-        c.delete("all")
-        width = max(300, c.winfo_width())
-        desk_ui.rounded_box(c, 0, 0, width - 1, 227, 13, fill=theme.BACKGROUND, outline=theme.OUTLINE)
-        for x in range(14, width - 10, 16):
-            for y in range(14, 219, 16):
-                c.create_line(x, y, x + 1, y + 1, fill=theme.OUTLINE)
+        delay = f"{round(self.portal_delay.get())} ms"
+        if self.delay_label.cget("text") != delay:
+            self.delay_label.configure(text=delay)
+        width = c.winfo_width()
+        if width <= 1:
+            return
+
+        width = max(300, width)
         left = self.side.get() == "left"
-        center = width // 2
-        half = min(137, (width - 152) // 2)
-        x0, x1 = center - half, center + half
-        top, bottom = desk_ui.MAP_TOP, desk_ui.MAP_TOP + desk_ui.MAP_HEIGHT
-        desk_ui.rounded_box(c, x0, top, x1, bottom, 10, fill=theme.SOFT, outline=theme.OUTLINE, width=2)
-        desk_ui.rounded_box(c, x0 - 8, bottom, x1 + 8, bottom + 7, 3, fill=theme.OUTLINE, outline="")
-        c.create_text(center, top + 49, text="Laptop", fill=theme.TEXT, font=("TkDefaultFont", 12, "bold"))
-        c.create_text(center, top + 70, text="Màn hình máy tính", fill=theme.MUTED)
         start = round(self.portal_top.get())
-        y = top + desk_ui.MAP_HEIGHT * start / 100
-        end = y + desk_ui.MAP_HEIGHT * PORTAL_SPAN
-        edge = x0 if left else x1
         bar_color = theme.ACCENT
         if self.probe_highlight == "triggered":
             bar_color = theme.TEXT
         elif self.mouse_locked_var.get() or self.monitor_missing or self.preview_process:
             bar_color = theme.MUTED
+
+        render_key = (width, left, start, bar_color, self.map_state)
+        previous = self._portal_rendered
+        if render_key == previous:
+            return
+        center = width // 2
+        half = min(137, (width - 152) // 2)
+        x0, x1 = center - half, center + half
+        top = desk_ui.MAP_TOP
+        overlay = "portal_overlay"
+        if previous is None or previous[0] != width:
+            c.delete("all")
+            self._draw_portal_background(width, x0, x1)
+        else:
+            c.delete(overlay)
+
+        y = top + desk_ui.MAP_HEIGHT * start / 100
+        end = y + desk_ui.MAP_HEIGHT * PORTAL_SPAN
+        edge = x0 if left else x1
         middle = (y + end) / 2
         x = edge - 70 if left else edge + 18
-        c.create_line(edge, middle, x + 26, middle, dash=(3, 3), fill=bar_color, width=2)
-        c.create_line(edge, y, edge, end, width=7, capstyle=tk.ROUND, fill=bar_color)
+        c.create_line(edge, middle, x + 26, middle, dash=(3, 3), fill=bar_color, width=2, tags=overlay)
+        c.create_line(edge, y, edge, end, width=7, capstyle=tk.ROUND, fill=bar_color, tags=overlay)
+        phone = (overlay, "phone")
         desk_ui.rounded_box(c, x, middle - 42, x + 52, middle + 42, 9, fill=theme.SELECTED,
-                            outline=theme.OUTLINE, width=2, tags="phone")
-        c.create_line(x + 19, middle - 35, x + 33, middle - 35, fill=theme.ACCENT, tags="phone")
+                            outline=theme.OUTLINE, width=2, tags=phone)
+        c.create_line(x + 19, middle - 35, x + 33, middle - 35, fill=theme.ACCENT, tags=phone)
         c.create_text(x + 26, middle, text="Android", fill=theme.TEXT,
-                      font=("TkDefaultFont", 8, "bold"), tags="phone")
+                      font=("TkDefaultFont", 8, "bold"), tags=phone)
         text = f"Vạch xanh · {start}%–{start + round(PORTAL_SPAN * 100)}%"
-        c.create_text(12, 17, text=text, fill=theme.MUTED, anchor="w")
+        c.create_text(12, 17, text=text, fill=theme.MUTED, anchor="w", tags=overlay)
         status = c.create_text(width - 15, 17, text=self.map_state, fill=theme.ACCENT, anchor="e",
-                               font=("TkDefaultFont", 9, "bold"))
+                               font=("TkDefaultFont", 9, "bold"), tags=overlay)
         left, top, right, bottom = c.bbox(status)
         pill = desk_ui.rounded_box(c, left - 7, top - 3, right + 7, bottom + 3, 8,
-                                   fill=theme.SELECTED, outline="")
+                                   fill=theme.SELECTED, outline="", tags=overlay)
         c.tag_lower(pill, status)
-        c.create_text(center, 214, text="Kéo điện thoại để đổi vị trí", fill=theme.MUTED)
         self.portal_label.configure(text=text)
-        self.delay_label.configure(text=f"{round(self.portal_delay.get())} ms")
+        self._portal_rendered = render_key
+
+    def _draw_portal_background(self, width, x0, x1):
+        c = self.portal_map
+        desk_ui.rounded_box(c, 0, 0, width - 1, 227, 13, fill=theme.BACKGROUND, outline=theme.OUTLINE)
+        for x in range(14, width - 10, 16):
+            for y in range(14, 219, 16):
+                c.create_line(x, y, x + 1, y + 1, fill=theme.OUTLINE)
+        top, bottom = desk_ui.MAP_TOP, desk_ui.MAP_TOP + desk_ui.MAP_HEIGHT
+        desk_ui.rounded_box(c, x0, top, x1, bottom, 10, fill=theme.SOFT, outline=theme.OUTLINE, width=2)
+        desk_ui.rounded_box(c, x0 - 8, bottom, x1 + 8, bottom + 7, 3, fill=theme.OUTLINE, outline="")
+        center = width // 2
+        c.create_text(center, top + 49, text="Laptop", fill=theme.TEXT, font=("TkDefaultFont", 12, "bold"))
+        c.create_text(center, top + 70, text="Màn hình máy tính", fill=theme.MUTED)
+        c.create_text(center, 214, text="Kéo điện thoại để đổi vị trí", fill=theme.MUTED)
 
     def _update(self):
         connected = bool((self.session and not self.session.closed.is_set()) or self.preview_process)

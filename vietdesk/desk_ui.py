@@ -62,6 +62,7 @@ class _RoundedButton(ttk.Button):
         self._background = _backdrop(self.surface, background)
         self._base_style = style
         self._style = ttk.Style(parent)
+        self._painted = None
         super().__init__(self.surface, style=f"Rounded.{style}", **options)
         self.pack(fill="both", expand=True, padx=7, pady=4)
         self._background.bind("<Configure>", self._paint)
@@ -92,8 +93,12 @@ class _RoundedButton(ttk.Button):
         state = self.state()
         color = self._style.lookup(self._base_style, "background", state)
         outline = self._style.lookup(self._base_style, "bordercolor", state)
+        key = (width, height, color, outline)
+        if key == self._painted:
+            return
         canvas.delete("all")
         rounded_box(canvas, 1, 1, width - 1, height - 1, 10, fill=color, outline=outline)
+        self._painted = key
 
 
 def _label(parent, text="", *, style="Card.TLabel", **options):
@@ -379,7 +384,7 @@ def _portal(app, parent):
                               command=app.on_layout_changed, style="Card.TRadiobutton")
     app.right.pack(side="right")
     app.left.pack(side="right", padx=(0, 5))
-    app.portal_map = tk.Canvas(frame, height=228, width=360, highlightthickness=0)
+    app.portal_map = tk.Canvas(frame, height=228, width=360, highlightthickness=0, background=theme.SURFACE)
     app.portal_map.pack(fill="x")
     app.portal_map.bind("<Configure>", app.draw_portal)
     app.portal_map.bind("<B1-Motion>", app._drag_portal)
