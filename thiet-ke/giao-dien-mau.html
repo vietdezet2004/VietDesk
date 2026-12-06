@@ -1,0 +1,1000 @@
+<!DOCTYPE html>
+<html lang="vi" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VietDesk — Bản Mẫu Giao Diện &amp; Tương Tác Liên Thiết Bị</title>
+  <style>
+    :root[data-theme="dark"] {
+      --bg-app: #0f172a;
+      --bg-surface: #1e293b;
+      --bg-elevated: #0b1120;
+      --bg-soft: #334155;
+      --border: #334155;
+      --text-main: #f8fafc;
+      --text-muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-strong: #0284c7;
+      --accent-fg: #082f49;
+      --ok: #22c55e;
+      --warn: #f59e0b;
+      --danger: #ef4444;
+      --purple: #a855f7;
+      --shadow: 0 12px 32px rgba(0, 0, 0, 0.38);
+    }
+
+    :root[data-theme="light"] {
+      --bg-app: #f1f5f9;
+      --bg-surface: #ffffff;
+      --bg-elevated: #f8fafc;
+      --bg-soft: #e2e8f0;
+      --border: #cbd5e1;
+      --text-main: #0f172a;
+      --text-muted: #475569;
+      --accent: #0284c7;
+      --accent-strong: #0369a1;
+      --accent-fg: #ffffff;
+      --ok: #16a34a;
+      --warn: #d97706;
+      --danger: #dc2626;
+      --purple: #9333ea;
+      --shadow: 0 10px 26px rgba(15, 23, 42, 0.08);
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 20px;
+      font-family: system-ui, -apple-system, "Segoe UI", Roboto, Ubuntu, sans-serif;
+      background: var(--bg-app);
+      color: var(--text-main);
+      line-height: 1.5;
+      transition: background 0.2s ease, color 0.2s ease;
+    }
+
+    .container {
+      max-width: 1120px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+    }
+
+    .topbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      padding-bottom: 14px;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .brand-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 12px;
+      font-weight: 600;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: var(--bg-soft);
+      color: var(--accent);
+    }
+
+    h1 { margin: 6px 0 2px; font-size: 22px; }
+    h2 { margin: 0 0 8px; font-size: 17px; }
+    h3 { margin: 0 0 6px; font-size: 14px; }
+    p { margin: 0; }
+    .muted { color: var(--text-muted); font-size: 13px; }
+
+    .tabs {
+      display: flex;
+      gap: 8px;
+      overflow-x: auto;
+      padding-bottom: 4px;
+    }
+
+    .tab-btn, .btn {
+      border: 1px solid var(--border);
+      background: var(--bg-surface);
+      color: var(--text-main);
+      padding: 8px 14px;
+      border-radius: 10px;
+      font-size: 13px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: all 0.16s ease;
+    }
+
+    .tab-btn:hover, .btn:hover { border-color: var(--accent); }
+    .tab-btn.active, .btn-primary {
+      background: var(--accent);
+      color: var(--accent-fg);
+      border-color: var(--accent);
+    }
+
+    .btn-sm { padding: 5px 10px; font-size: 12px; border-radius: 8px; }
+
+    .grid-main {
+      display: grid;
+      grid-template-columns: 7fr 5fr;
+      gap: 18px;
+      align-items: start;
+    }
+
+    @media (max-width: 860px) {
+      .grid-main { grid-template-columns: 1fr; }
+    }
+
+    .card {
+      background: var(--bg-surface);
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 18px;
+      box-shadow: var(--shadow);
+    }
+
+    .subcard {
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px;
+    }
+
+    .row-between {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+    }
+
+    .status-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--ok);
+      display: inline-block;
+    }
+
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      background: var(--bg-soft);
+    }
+
+    .hidden { display: none !important; }
+
+    /* Spatial Desk Arena */
+    .desk-arena {
+      margin-top: 10px;
+      height: 215px;
+      border-radius: 14px;
+      background: var(--bg-elevated);
+      border: 1px dashed var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      user-select: none;
+    }
+
+    .desk-pair {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+    }
+
+    .sim-laptop {
+      position: relative;
+      width: 260px;
+      height: 150px;
+      background: var(--bg-surface);
+      border: 2px solid var(--border);
+      border-radius: 10px;
+      padding: 10px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      cursor: crosshair;
+    }
+
+    .portal-bar {
+      position: absolute;
+      width: 6px;
+      right: -5px;
+      top: 30%;
+      height: 55%;
+      border-radius: 999px;
+      background: var(--accent);
+      box-shadow: 0 0 12px var(--accent);
+      transition: top 0.1s ease;
+    }
+
+    .portal-bar.left {
+      right: auto;
+      left: -5px;
+    }
+
+    .sim-phone {
+      width: 72px;
+      height: 126px;
+      background: var(--bg-surface);
+      border: 2px solid var(--border);
+      border-radius: 14px;
+      padding: 8px 6px;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: space-between;
+      text-align: center;
+      transition: all 0.18s ease;
+    }
+
+    .quick-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+      margin-top: 10px;
+    }
+
+    @media (max-width: 520px) {
+      .quick-grid { grid-template-columns: 1fr; }
+      .sim-laptop { width: 205px; }
+    }
+
+    .tool-btn {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      text-align: left;
+      padding: 10px 12px;
+      border-radius: 10px;
+      border: 1px solid var(--border);
+      background: var(--bg-elevated);
+      color: var(--text-main);
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: border-color 0.15s ease, transform 0.1s ease;
+    }
+
+    .tool-btn:hover { border-color: var(--accent); transform: translateY(-1px); }
+    .tool-sub { display: block; font-size: 11.5px; font-weight: 400; color: var(--text-muted); }
+
+    /* Desktop Overlay Simulation */
+    .desktop-sim {
+      position: relative;
+      height: 300px;
+      border-radius: 14px;
+      background: var(--bg-elevated);
+      border: 1px solid var(--border);
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      overflow: hidden;
+    }
+
+    .ambient-strip {
+      position: absolute;
+      right: 0;
+      top: 24%;
+      height: 55%;
+      width: 5px;
+      border-radius: 6px 0 0 6px;
+      background: var(--accent);
+      box-shadow: 0 0 14px var(--accent);
+      transition: all 0.22s ease;
+    }
+
+    .hud-pill {
+      margin: 0 auto;
+      padding: 9px 18px;
+      border-radius: 999px;
+      background: var(--bg-surface);
+      border: 1.5px solid var(--accent);
+      box-shadow: var(--shadow);
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 13px;
+      font-weight: 600;
+      transition: all 0.2s ease;
+      z-index: 3;
+    }
+
+    .drop-shelf {
+      position: absolute;
+      right: 10px;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 195px;
+      background: var(--bg-surface);
+      border: 1.5px solid var(--accent);
+      border-radius: 14px;
+      padding: 10px;
+      box-shadow: var(--shadow);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      z-index: 4;
+    }
+
+    .drop-slot {
+      padding: 8px;
+      border-radius: 9px;
+      border: 1px dashed var(--border);
+      background: var(--bg-elevated);
+      font-size: 12px;
+      text-align: center;
+    }
+
+    /* Mobile Web Companion Mockup */
+    .phone-frame {
+      width: 300px;
+      margin: 0 auto;
+      border: 3px solid var(--border);
+      border-radius: 28px;
+      background: var(--bg-elevated);
+      padding: 14px;
+      box-shadow: var(--shadow);
+    }
+
+    .deck-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+      margin-top: 10px;
+    }
+
+    .deck-key {
+      padding: 14px 8px;
+      border-radius: 12px;
+      border: 1px solid var(--border);
+      background: var(--bg-surface);
+      color: var(--text-main);
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      text-align: center;
+    }
+
+    .deck-key:active { transform: scale(0.96); border-color: var(--accent); }
+
+    .projector-box {
+      position: relative;
+      height: 170px;
+      border-radius: 12px;
+      background: var(--bg-elevated);
+      border: 2px solid var(--border);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+      text-align: center;
+      padding: 16px;
+    }
+
+    .laser-dot {
+      position: absolute;
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #ef4444;
+      box-shadow: 0 0 14px #ef4444;
+      pointer-events: none;
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, -50%);
+    }
+
+    kbd {
+      padding: 2px 6px;
+      border-radius: 5px;
+      border: 1px solid var(--border);
+      background: var(--bg-surface);
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+      font-size: 11.5px;
+    }
+
+    input[type="text"] {
+      width: 100%;
+      background: transparent;
+      border: none;
+      outline: none;
+      color: var(--text-main);
+      font-size: 14px;
+    }
+
+    input[type="range"] { width: 100%; accent-color: var(--accent); }
+    ul.clean { padding-left: 18px; margin: 8px 0 0; display: flex; flex-direction: column; gap: 8px; font-size: 13.5px; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div>
+        <span class="brand-badge">VietDesk UI &amp; Feature Spec · Bản mẫu độc lập</span>
+        <h1>Thiết Kế Giao Diện &amp; Hệ Sinh Thái Tương Tác VietDesk</h1>
+        <p class="muted">Mở trực tiếp trên trình duyệt không cần mạng · Tương tác thử với cả 4 bề mặt giao diện bên dưới.</p>
+      </div>
+      <button id="theme-toggle" class="btn">☀️ Đổi Sáng / Tối</button>
+    </header>
+
+    <!-- Navigation -->
+    <nav class="tabs">
+      <button class="tab-btn active" data-tab="studio">1. Cửa sổ chính (Spatial Desk Studio)</button>
+      <button class="tab-btn" data-tab="overlay">2. HUD Nổi · Kệ thả Tệp / VietQR</button>
+      <button class="tab-btn" data-tab="viet">3. Trạm Tiếng Việt (F8) &amp; Chuột 5 nút</button>
+      <button class="tab-btn" data-tab="companion">4. Phụ kiện Web trên Điện thoại</button>
+    </nav>
+
+    <!-- PANEL 1: MAIN WINDOW -->
+    <section id="tab-studio" class="grid-main">
+      <div class="card" style="display:flex; flex-direction:column; gap:14px;">
+        <!-- Window Titlebar -->
+        <div class="row-between" style="padding-bottom:10px; border-bottom:1px solid var(--border);">
+          <div style="display:flex; align-items:center; gap:8px;">
+            <span class="status-dot"></span>
+            <strong>VietDesk</strong>
+            <span id="studio-state" class="pill">Sẵn sàng ở Laptop</span>
+          </div>
+          <div style="display:flex; gap:6px;">
+            <button id="btn-open-pair" class="btn btn-sm">+ Ghép máy mới</button>
+          </div>
+        </div>
+
+        <!-- Collapsible Pairing Drawer -->
+        <div id="drawer-pair" class="subcard hidden" style="display:flex; flex-direction:column; gap:10px;">
+          <div class="row-between">
+            <h3>Ghép nối Android qua Gỡ lỗi không dây</h3>
+            <button id="btn-close-pair" class="btn btn-sm">Thu gọn ✕</button>
+          </div>
+          <div class="row-between" style="gap:12px;">
+            <div style="padding:10px; background:#fff; color:#000; border-radius:8px; font-family:monospace; font-size:11px; line-height:1.1; text-align:center;">
+              ▄▄▄▄▄ ▄ ▄▄▄▄▄<br>█▄▄▄█ █ █▄▄▄█<br>▄▄▄▄▄ █ ▄ █ ▄<br>█▄▄▄█ ▄ █▄▄▄█<br><span style="font-family:sans-serif; font-weight:700;">QR Phiên ADB</span>
+            </div>
+            <div style="flex:1; min-width:190px;" class="muted">
+              Mở <strong>Gỡ lỗi không dây → Ghép nối bằng mã QR</strong> trên điện thoại.<br>
+              Hoặc nhập mã 6 số nếu mạng chặn mDNS: <code>192.168.1.24:39182</code>
+            </div>
+          </div>
+        </div>
+
+        <!-- Connected Device Card -->
+        <div class="subcard row-between">
+          <div>
+            <div style="font-weight:700; font-size:14.5px;">📱 Redmi K70 Pro của tôi</div>
+            <div class="muted">mDNS TLS đã xác thực · 🔋 84% · Tự nhận cổng mới khi bật lại Wi‑Fi</div>
+          </div>
+          <div style="display:flex; flex-wrap:wrap; gap:6px;">
+            <button id="btn-ring-phone" class="btn btn-sm">🔔 Đổ chuông</button>
+            <button id="btn-prox-lock" class="btn btn-sm">🔒 Khóa khi rời bàn: Bật</button>
+          </div>
+        </div>
+
+        <!-- Interactive Spatial Desk Map -->
+        <div>
+          <div class="row-between">
+            <h3>Bản đồ Bàn làm việc &amp; Cổng mép (Rê chuột vào màn hình dưới để thử!)</h3>
+            <div style="display:flex; gap:6px;">
+              <button id="place-left" class="btn btn-sm">Mép Trái</button>
+              <button id="place-right" class="btn btn-sm btn-primary">Mép Phải</button>
+            </div>
+          </div>
+
+          <div class="desk-arena">
+            <div id="desk-pair" class="desk-pair">
+              <div id="arena-laptop" class="sim-laptop">
+                <div class="row-between muted" style="font-size:11.5px;">
+                  <span>💻 Laptop</span>
+                  <span class="pill" style="font-size:11px;">✕ Góc an toàn</span>
+                </div>
+                <div style="text-align:center; font-size:12px;" class="muted">
+                  Rê chuột qua <strong style="color:var(--text-main);">vạch sáng</strong> để sang ĐT
+                </div>
+                <div class="row-between muted" style="font-size:11.5px;">
+                  <span>Taskbar</span>
+                  <span>Góc dưới chặn</span>
+                </div>
+                <div id="portal-bar" class="portal-bar"></div>
+              </div>
+
+              <div id="arena-phone" class="sim-phone">
+                <span style="width:18px; height:3px; background:var(--border); border-radius:4px;"></span>
+                <div>
+                  <div style="font-size:12px; font-weight:700;">K70 Pro</div>
+                  <div id="arena-phone-status" class="muted" style="font-size:11.5px;">Chờ</div>
+                </div>
+                <span style="width:22px; height:3px; background:var(--border); border-radius:4px;"></span>
+              </div>
+            </div>
+          </div>
+
+          <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-top:10px; font-size:12.5px;">
+            <label>
+              <div class="row-between"><span class="muted">Đoạn cổng dọc</span><strong id="lbl-portal">30% – 85%</strong></div>
+              <input id="rng-portal" type="range" min="10" max="42" value="30" />
+            </label>
+            <label>
+              <div class="row-between"><span class="muted">Lực cản mép</span><strong id="lbl-resist">80 px</strong></div>
+              <input id="rng-resist" type="range" min="0" max="200" step="20" value="80" />
+            </label>
+          </div>
+        </div>
+
+        <!-- Quick Cross-Device Tools -->
+        <div>
+          <h3>Công cụ tương tác nhanh (Bấm thử từng nút)</h3>
+          <div class="quick-grid">
+            <button class="tool-btn" data-tool="📸 Đã chụp màn hình Redmi qua RAM và nạp thẳng vào Clipboard Laptop (< 0.6s). Bấm Ctrl+V để dán ngay!">
+              <span>📸</span>
+              <span>Chụp màn ĐT → PC<span class="tool-sub">Ctrl+Alt+S · Không lưu file rác</span></span>
+            </button>
+            <button class="tool-btn" data-tool="🪟 Đã khởi tạo màn hình ảo scrcpy riêng cho Zalo! Màn hình vật lý của Redmi K70 Pro vẫn tắt để giữ riêng tư.">
+              <span>🪟</span>
+              <span>Mở App Android riêng<span class="tool-sub">Cửa sổ độc lập (Virtual Display)</span></span>
+            </button>
+            <button class="tool-btn" data-tool="📄 Đã mở Camera sau Redmi K70 Pro ở chế độ Máy Scan bàn học: tự căn phẳng 4 góc tài liệu và bóc chữ tiếng Việt.">
+              <span>📄</span>
+              <span>Máy Scan bàn học<span class="tool-sub">Dùng cụm camera sau K70 Pro</span></span>
+            </button>
+            <button class="tool-btn" data-tool="💳 Hãy khoanh vùng mã VietQR trên màn hình Laptop: VietDesk sẽ đẩy sang Redmi và gọi mở thẳng App Ngân hàng!">
+              <span>💳</span>
+              <span>Thanh toán VietQR nhanh<span class="tool-sub">Ctrl+Alt+Q · Khỏi giơ ĐT quét</span></span>
+            </button>
+          </div>
+          <div id="studio-feedback" class="subcard muted" style="margin-top:10px; color:var(--accent); font-weight:600;">
+            💡 Mẹo: Bấm vào bất kỳ công cụ nhanh nào ở trên hoặc rê chuột vào màn hình mô phỏng để kiểm tra phản hồi.
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Điểm nhấn của cửa sổ Spatial Desk Studio</h2>
+        <ul class="clean">
+          <li><strong>Gọn gàng sau lần ghép đầu:</strong> Toàn bộ cụm nhập IP/cổng được cất vào nút <em>"+ Ghép máy mới"</em>, nhường chỗ cho thẻ kết nối 1 chạm qua định danh mDNS TLS.</li>
+          <li><strong>Cổng mép chống trượt góc:</strong> Chặn hai góc trên/dưới để bạn bấm nút <code>[✕]</code> đóng cửa sổ trên Windows hoặc góc màn hình trên Ubuntu mà không bị bay chuột sang điện thoại.</li>
+          <li><strong>Tích hợp trọn bộ công cụ Zero-APK:</strong> Chụp màn hình xuyên thiết bị, mở riêng từng app Android trong cửa sổ độc lập, máy scan tài liệu trên bàn và khóa máy tự động khi cầm điện thoại rời chỗ ngồi.</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- PANEL 2: OVERLAY, HUD & EDGE DROP SHELF -->
+    <section id="tab-overlay" class="grid-main hidden">
+      <div class="card" style="display:flex; flex-direction:column; gap:12px;">
+        <div class="row-between">
+          <h3>Mô phỏng Màn hình nền khi VietDesk thu xuống Khay hệ thống</h3>
+          <div style="display:flex; flex-wrap:wrap; gap:6px;">
+            <button class="btn btn-sm btn-primary ov-btn" data-mode="android">Sang Android</button>
+            <button class="btn btn-sm ov-btn" data-mode="home">Lắc chuột / F12 về</button>
+            <button class="btn btn-sm ov-btn" data-mode="call">📞 Có cuộc gọi đến</button>
+            <button id="toggle-shelf" class="btn btn-sm">🗂️ Bật/Tắt Kệ thả mép</button>
+          </div>
+        </div>
+
+        <div class="desktop-sim">
+          <div style="display:flex; gap:8px; flex-wrap:wrap; z-index:2;">
+            <button class="btn btn-sm drop-item" data-drop="🚀 Đã bắn link Shopee sang Redmi K70 Pro → Tự động bung thẳng App Shopee!">Thử thả Link Shopee</button>
+            <button class="btn btn-sm drop-item" data-drop="🖼️ Đã đẩy 'bao-cao.png' vào /sdcard/Download/VietDesk & cập nhật ngay đầu Bộ sưu tập ảnh!">Thử thả Ảnh vào ĐT</button>
+            <button class="btn btn-sm drop-item" data-drop="💳 Đã gửi ảnh mã VietQR sang Redmi & mở sẵn màn hình thanh toán Ngân hàng!">Thử thả Mã VietQR</button>
+          </div>
+
+          <!-- Ambient Edge Strip -->
+          <div id="ov-strip" class="ambient-strip"></div>
+
+          <!-- Edge Drop Shelf -->
+          <div id="ov-shelf" class="drop-shelf">
+            <div style="font-size:12px; font-weight:700; color:var(--accent);">📥 Kệ thả Cổng mép</div>
+            <div class="drop-slot">🚀 Mở bằng App Android<br><span class="muted" style="font-size:11px;">Link · VietQR · Cài APK</span></div>
+            <div class="drop-slot">📂 Lưu vào Bộ sưu tập<br><span class="muted" style="font-size:11px;">Ảnh · PDF · Tài liệu</span></div>
+          </div>
+
+          <!-- Floating Click-through HUD -->
+          <div id="ov-hud" class="hud-pill">
+            <span id="ov-dot" class="status-dot" style="background:var(--accent);"></span>
+            <span id="ov-text">📱 Đang điều khiển Redmi K70 Pro · F12 hoặc Lắc chuột để về</span>
+          </div>
+
+          <!-- Mock Taskbar -->
+          <div class="subcard row-between" style="padding:7px 12px; font-size:12px;">
+            <span class="muted">🪟 Các ứng dụng đang làm việc trên Laptop</span>
+            <span id="ov-tray" class="pill">🟢 Khay hệ thống: Android</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Lớp phủ thông minh &amp; Kệ thả mép</h2>
+        <ul class="clean">
+          <li><strong>Viên thuốc HUD xuyên chuột:</strong> Luôn nổi trên cùng nhưng không nhận click và không cướp tiêu điểm cửa sổ, giúp người dùng biết ngay bàn phím đang gõ vào Laptop hay Điện thoại.</li>
+          <li><strong>Tự nhỏ nhạc khi điện thoại đổ chuông (Call Audio Ducking):</strong> Khi đeo tai nghe máy tính nghe nhạc lớn mà điện thoại có cuộc gọi, VietDesk tự hạ âm lượng nhạc PC và nháy báo tím trên HUD.</li>
+          <li><strong>Kệ thả mép (Edge Drop Shelf):</strong> Kéo link web, ảnh hoặc vùng VietQR thả sang mép phải để mở ngay bằng ứng dụng gốc trên Android mà không cần nhắn tin cho chính mình.</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- PANEL 3: VIETNAMESE SPOTLIGHT & MOUSE 4/5 -->
+    <section id="tab-viet" class="grid-main hidden">
+      <div class="card" style="display:flex; flex-direction:column; gap:14px;">
+        <h3>Ô nổi "Soạn nhanh Tiếng Việt" (<kbd>F8</kbd>) — Gõ thử và nhấn Enter!</h3>
+        <div class="subcard" style="border:2px solid var(--accent); display:flex; align-items:center; gap:10px;">
+          <span class="pill" style="color:var(--accent);">VN → K70</span>
+          <input id="vn-input" type="text" value="Mình gửi bản thiết kế VietDesk mới nhé, chiều test trên Redmi luôn!" placeholder="Gõ tiếng Việt bằng Unikey/EVKey rồi nhấn Enter..." />
+          <button id="vn-send" class="btn btn-sm btn-primary">Gửi &amp; Dán ↵</button>
+        </div>
+
+        <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px;">
+          <!-- Simulated Zalo Chat on Phone -->
+          <div class="subcard" style="display:flex; flex-direction:column; gap:8px;">
+            <div style="font-size:12px; font-weight:700;">📱 Mô phỏng khung chat trên Redmi K70 Pro</div>
+            <div id="zalo-feed" style="display:flex; flex-direction:column; gap:6px; min-height:95px; justify-content:flex-end;">
+              <div style="align-self:flex-start; background:var(--bg-soft); padding:6px 10px; border-radius:10px; font-size:12.5px;">
+                Tiến độ đồ án tới đâu rồi cậu ơi?
+              </div>
+            </div>
+          </div>
+
+          <!-- Mouse 5-button & Chord Tester -->
+          <div class="subcard" style="display:flex; flex-direction:column; gap:8px;">
+            <div style="font-size:12px; font-weight:700;">🖱️ Bấm thử Phím tắt &amp; Nút hông chuột</div>
+            <button class="btn btn-sm chord-btn" data-msg="◀ Đã gửi mã HID Back sang Android (quay lại màn hình trước)">Nút hông dưới (Mouse 4) → Back</button>
+            <button class="btn btn-sm chord-btn" data-msg="▢ Đã mở màn hình Đa nhiệm (App Switcher) trên Redmi K70 Pro">Nút hông trên (Mouse 5) → Đa nhiệm</button>
+            <button class="btn btn-sm chord-btn" data-msg="📋 Ctrl+Alt+C: Đã lấy văn bản từ Android về Clipboard Laptop!">Ctrl+Alt+C → Lấy Clipboard về PC</button>
+            <div id="chord-log" class="muted" style="font-size:12px; color:var(--ok);">Sẵn sàng nhận thao tác chuột phụ.</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Khắc phục triệt để 2 rào cản lớn nhất khi điều khiển Android</h2>
+        <ul class="clean">
+          <li><strong>Không lo lỗi dấu tiếng Việt trên bàn phím cứng UHID:</strong> HyperOS / Gboard thường đặt bàn phím vật lý mặc định là Tiếng Anh. Bấm <kbd>F8</kbd> cho phép bạn gõ trực tiếp bằng Unikey/EVKey/IBus trên máy tính, nhấn <kbd>Enter</kbd> là đẩy chuỗi UTF‑8 sạch sang điện thoại và tự động dán ngay.</li>
+          <li><strong>Truyền Clipboard không cần thoát Android:</strong> Bắt tổ hợp <kbd>Ctrl+Alt+V</kbd> và <kbd>Ctrl+Alt+C</kbd> ngay trong luồng hook giúp gửi/nhận clipboard tức thì mà không phải bấm <kbd>F12</kbd> quay về bấm nút trên cửa sổ ứng dụng.</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- PANEL 4: MOBILE WEB COMPANION -->
+    <section id="tab-companion" class="grid-main hidden">
+      <div class="card">
+        <div class="row-between" style="margin-bottom:12px;">
+          <h3>Giao diện trên trình duyệt Điện thoại (Quét QR nội bộ, không cài APK)</h3>
+          <div style="display:flex; gap:6px;">
+            <button class="btn btn-sm btn-primary mtab-btn" data-mtab="deck">🎛️ Touch Deck</button>
+            <button class="btn btn-sm mtab-btn" data-mtab="laser">📽️ Slide &amp; Laser</button>
+            <button class="btn btn-sm mtab-btn" data-mtab="scan">🔍 Quét mã → PC</button>
+          </div>
+        </div>
+
+        <div style="display:grid; grid-template-columns:repeat(auto-fit, minmax(250px, 1fr)); gap:16px; align-items:center;">
+          <!-- Phone Frame -->
+          <div class="phone-frame">
+            <div class="row-between muted" style="font-size:11.5px; padding-bottom:8px; border-bottom:1px solid var(--border);">
+              <span>🔒 LAN Token hợp lệ</span>
+              <span>VietDesk Web</span>
+            </div>
+
+            <!-- Mobile Subtab 1: Macro Deck -->
+            <div id="m-deck">
+              <div class="deck-grid">
+                <button class="deck-key" data-act="🎙️ Đã Tắt/Bật Mic cuộc họp trên Laptop">🎙️ Tắt/Bật Mic</button>
+                <button class="deck-key" data-act="⏯️ Đã Tạm dừng / Phát tiếp nhạc trên Laptop">⏯️ Phát / Dừng</button>
+                <button class="deck-key" data-act="🖥️ Đã chuyển sang Màn hình ảo số 2">🖥️ Đổi Desktop</button>
+                <button class="deck-key" data-act="🔒 Đã khóa màn hình Laptop từ xa">🔒 Khóa Laptop</button>
+                <button class="deck-key" data-act="🔊 Đã tăng âm lượng hệ thống +10%">🔊 Âm lượng +</button>
+                <button class="deck-key" data-act="🧪 Đã chạy lệnh kiểm thử unittest trong dự án">🧪 Chạy Test</button>
+              </div>
+            </div>
+
+            <!-- Mobile Subtab 2: Slide & Laser -->
+            <div id="m-laser" class="hidden" style="margin-top:10px; display:flex; flex-direction:column; gap:10px;">
+              <div class="row-between subcard" style="padding:8px 10px;">
+                <span style="font-size:12px;">⏱️ Giờ báo vệ: <strong>14:52</strong></span>
+                <span id="slide-num" class="pill">Slide 3 / 15</span>
+              </div>
+              <div style="display:grid; grid-template-columns:1fr 2fr; gap:8px;">
+                <button id="btn-prev-slide" class="deck-key">◀ Lùi</button>
+                <button id="btn-next-slide" class="deck-key" style="background:var(--accent); color:var(--accent-fg);">Tiếp theo ▶</button>
+              </div>
+              <div id="laser-pad" class="subcard" style="height:105px; display:flex; align-items:center; justify-content:center; text-align:center; cursor:move; border:1.5px dashed var(--danger);">
+                <span style="font-size:12px;">🔴 Rê chuột/ngón tay tại đây để giả lập nghiêng điện thoại chiếu <strong>Bút Laser</strong> lên màn chiếu!</span>
+              </div>
+            </div>
+
+            <!-- Mobile Subtab 3: Barcode Scanner -->
+            <div id="m-scan" class="hidden" style="margin-top:10px; display:flex; flex-direction:column; gap:10px;">
+              <div class="subcard" style="height:110px; display:flex; flex-direction:column; align-items:center; justify-content:center; border:1.5px dashed var(--accent);">
+                <span style="font-size:12.5px; font-weight:700;">📷 Khung ngắm Camera</span>
+                <span class="muted" style="font-size:11.5px;">Soi mã vận đơn / Barcode / QR</span>
+              </div>
+              <button id="btn-sim-scan" class="btn btn-primary">Quét thử mã vận đơn mẫu</button>
+            </div>
+          </div>
+
+          <!-- Live Laptop Reaction Box -->
+          <div style="display:flex; flex-direction:column; gap:10px;">
+            <div class="projector-box">
+              <div id="laser-dot" class="laser-dot hidden"></div>
+              <div style="font-size:12px;" class="muted">Màn hình Laptop / Máy chiếu phản hồi trực tiếp</div>
+              <div id="pc-reaction-title" style="font-size:16px; font-weight:700; margin-top:6px;">Sẵn sàng nhận lệnh từ Điện thoại</div>
+              <div id="pc-reaction-sub" class="muted" style="margin-top:4px;">Bấm các nút trên khung điện thoại bên trái để xem tương tác.</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Biến điện thoại thành phụ kiện đắc lực cho Laptop</h2>
+        <ul class="clean">
+          <li><strong>Không cần cài đặt APK:</strong> Tận dụng trình duyệt sẵn có trên điện thoại kết nối vào máy chủ nội bộ của VietDesk qua mã khóa một lần (tự hủy ngay khi đóng phiên).</li>
+          <li><strong>Touch Macro Deck:</strong> Đặt điện thoại dưới màn hình máy tính làm bàn phím tắt cảm ứng khi họp online hoặc viết code.</li>
+          <li><strong>Bút Laser &amp; Điều khiển Slide:</strong> Rất hữu ích cho sinh viên và giảng viên khi thuyết trình đồ án trên giảng đường.</li>
+          <li><strong>Đầu đọc mã không dây:</strong> Quét mã vạch sản phẩm hoặc mã vận đơn điền thẳng vào bảng tính trên máy tính.</li>
+        </ul>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    // Theme Switcher
+    const htmlEl = document.documentElement;
+    document.getElementById('theme-toggle').addEventListener('click', () => {
+      const next = htmlEl.getAttribute('data-theme') === 'dark' ? 'light' : 'dark';
+      htmlEl.setAttribute('data-theme', next);
+    });
+
+    // Main Tabs
+    const tabBtns = document.querySelectorAll('.tab-btn');
+    const sections = {
+      studio: document.getElementById('tab-studio'),
+      overlay: document.getElementById('tab-overlay'),
+      viet: document.getElementById('tab-viet'),
+      companion: document.getElementById('tab-companion')
+    };
+
+    tabBtns.forEach(btn => {
+      btn.addEventListener('click', () => {
+        tabBtns.forEach(b => b.classList.toggle('active', b === btn));
+        Object.entries(sections).forEach(([key, sec]) => {
+          sec.classList.toggle('hidden', key !== btn.dataset.tab);
+        });
+      });
+    });
+
+    // Panel 1: Pairing Drawer & Device Actions
+    const drawerPair = document.getElementById('drawer-pair');
+    const studioFeedback = document.getElementById('studio-feedback');
+    document.getElementById('btn-open-pair').addEventListener('click', () => drawerPair.classList.toggle('hidden'));
+    document.getElementById('btn-close-pair').addEventListener('click', () => drawerPair.classList.add('hidden'));
+
+    document.getElementById('btn-ring-phone').addEventListener('click', () => {
+      studioFeedback.textContent = '🔔 Đang phát âm báo tìm máy trên Redmi K70 Pro trong 5 giây…';
+    });
+
+    let proxOn = true;
+    const btnProx = document.getElementById('btn-prox-lock');
+    btnProx.addEventListener('click', () => {
+      proxOn = !proxOn;
+      btnProx.textContent = `🔒 Khóa khi rời bàn: ${proxOn ? 'Bật' : 'Tắt'}`;
+      studioFeedback.textContent = proxOn
+        ? '🔒 Đã bật: Tự khóa màn hình Laptop nếu Redmi K70 Pro rời mạng Wi-Fi quá 30 giây.'
+        : '🔓 Đã tắt tự động khóa màn hình khi rời bàn.';
+    });
+
+    document.querySelectorAll('.tool-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        studioFeedback.textContent = btn.dataset.tool;
+      });
+    });
+
+    // Panel 1: Spatial Desk Map
+    let side = 'right';
+    const deskPair = document.getElementById('desk-pair');
+    const arenaLaptop = document.getElementById('arena-laptop');
+    const arenaPhone = document.getElementById('arena-phone');
+    const portalBar = document.getElementById('portal-bar');
+    const placeLeft = document.getElementById('place-left');
+    const placeRight = document.getElementById('place-right');
+    const rngPortal = document.getElementById('rng-portal');
+    const lblPortal = document.getElementById('lbl-portal');
+    const rngResist = document.getElementById('rng-resist');
+    const lblResist = document.getElementById('lbl-resist');
+    const studioState = document.getElementById('studio-state');
+    const phoneStatus = document.getElementById('arena-phone-status');
+
+    function updateSide(nextSide) {
+      side = nextSide;
+      if (side === 'left') {
+        deskPair.insertBefore(arenaPhone, arenaLaptop);
+        portalBar.classList.add('left');
+        placeLeft.classList.add('btn-primary');
+        placeRight.classList.remove('btn-primary');
+      } else {
+        deskPair.appendChild(arenaPhone);
+        portalBar.classList.remove('left');
+        placeRight.classList.add('btn-primary');
+        placeLeft.classList.remove('btn-primary');
+      }
+    }
+
+    placeLeft.addEventListener('click', () => updateSide('left'));
+    placeRight.addEventListener('click', () => updateSide('right'));
+
+    rngPortal.addEventListener('input', () => {
+      const v = Number(rngPortal.value);
+      portalBar.style.top = v + '%';
+      lblPortal.textContent = `${v}% – ${v + 55}%`;
+    });
+
+    rngResist.addEventListener('input', () => {
+      lblResist.textContent = rngResist.value + ' px';
+    });
+
+    arenaLaptop.addEventListener('mousemove', (e) => {
+      const r = arenaLaptop.getBoundingClientRect();
+      const rx = (e.clientX - r.left) / r.width;
+      const ry = ((e.clientY - r.top) / r.height) * 100;
+      const topP = Number(rngPortal.value);
+      const inPortal = ry >= topP && ry <= (topP + 55);
+      const atEdge = (side === 'right' && rx > 0.87) || (side === 'left' && rx < 0.13);
+
+      if (atEdge && inPortal) {
+        arenaPhone.style.borderColor = 'var(--accent)';
+        phoneStatus.textContent = 'Đang điều khiển!';
+        studioState.textContent = '📱 Đang ở Redmi K70 Pro';
+      } else if (atEdge) {
+        arenaPhone.style.borderColor = 'var(--border)';
+        phoneStatus.textContent = 'Chặn góc!';
+        studioState.textContent = '🛡️ Đã chặn góc an toàn';
+      } else {
+        arenaPhone.style.borderColor = 'var(--border)';
+        phoneStatus.textContent = 'Chờ';
+        studioState.textContent = 'Sẵn sàng ở Laptop';
+      }
+    });
+
+    arenaLaptop.addEventListener('mouseleave', () => {
+      arenaPhone.style.borderColor = 'var(--border)';
+      phoneStatus.textContent = 'Chờ';
+      studioState.textContent = 'Sẵn sàng ở Laptop';
+    });
+
+    // Panel 2: Overlay & Edge Drop Shelf
+    const ovHud = document.getElementById('ov-hud');
+    const ovText = document.getElementById('ov-text');
+    const ovDot = document.getElementById('ov-dot');
+    const ovStrip = document.getElementById('ov-strip');
+    const ovTray = document.getElementById('ov-tray');
+    const ovShelf = document.getElementById('ov-shelf');
+
+    const modes = {
+      android: {
+        text: '📱 Đang điều khiển Redmi K70 Pro · F12 hoặc Lắc chuột để về',
+        tray: '🟢 Khay hệ thống: Android',
+        color: 'var(--accent)'
+      },
+      home: {
+        text: '💻 Chuột và bàn phím đã về Laptop',
+        tray: '⚪ Khay hệ thống: Sẵn sàng',
+        color: 'var(--ok)'
+      },
+      call: {
+        text: '📞 Redmi đang có cuộc gọi đến · Đã giảm nhỏ âm lượng nhạc Laptop',
+        tray: '🟣 Khay hệ thống: Đang đổ chuông',
+        color: 'var(--purple)'
+      }
+    };
+
+    document.querySelectorAll('.ov-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const m = modes[btn.dataset.mode];
+        ovText.textContent = m.text;
+        ovTray.textContent = m.tray;
+        ovDot.style.background = m.color;
+        ovHud.style.borderColor = m.color;
+        ovStrip.style.background = m.color;
+      });
+    });
+
+    document.getElementById('toggle-shelf').addEventListener('click', () => {
+      ovShelf.classList.toggle('hidden');
+    });
+
+    document.querySelectorAll('.drop-item').forEach(btn => {
+      btn.addEventListener('click', () => {
+        ovText.textContent = btn.dataset.drop;
+        ovHud.style.borderColor = 'var(--ok)';
+        ovDot.style.background = 'var(--ok)';
+      });
+    });
+
+    // Panel 3: Quick Viet Compose & Mouse Chords
+    const vnInput = document.getElementById('vn-input');
+    const zaloFeed = document.getElementById('zalo-feed');
+
+    function sendViet() {
+      const val = vnInput.value.trim();
+      if (!val) return;
+      const msg = document.createElement('div');
+      msg.style.cssText = 'align-self:flex-end; background:var(--accent); color:var(--accent-fg); padding:6px 10px; border-radius:10px; font-size:12.5px; font-weight:600;';
+      msg.textContent = val;
+      zaloFeed.appendChild(msg);
+      if (zaloFeed.children.length > 4) zaloFeed.removeChild(zaloFeed.firstElementChild);
+      vnInput.value = '';
+      vnInput.focus();
+    }
+
+    document.getElementById('vn-send').addEventListener('click', sendViet);
+    vnInput.addEventListener('keydown', (e) => { if (e.key === 'Enter') sendViet(); });
+
+    const chordLog = document.getElementById('chord-log');
+    document.querySelectorAll('.chord-btn').forEach(btn => {
+      btn.addEventListener('click', () => { chordLog.textContent = btn.dataset.msg; });
+    });
+
+    // Panel 4: Mobile Web Companion
+    const mPanels = {
+      deck: document.getElementById('m-deck'),
+      laser: document.getElementById('m-laser'),
+      scan: document.getElementById('m-scan')
+    };
+    const laserDot = document.getElementById('laser-dot');
+    const pcTitle = document.getElementById('pc-reaction-title');
+    const pcSub = document.getElementById('pc-reaction-sub');
+
+    document.querySelectorAll('.mtab-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.mtab-btn').forEach(b => b.classList.toggle('btn-primary', b === btn));
+        Object.entries(mPanels).forEach(([k, el]) => el.classList.toggle('hidden', k !== btn.dataset.mtab));
+        laserDot.classList.toggle('hidden', btn.dataset.mtab !== 'laser');
+      });
+    });
+
+    document.querySelectorAll('#m-deck .deck-key').forEach(btn => {
+      btn.addEventListener('click', () => {
+        pcTitle.textContent = btn.dataset.act;
+        pcSub.textContent = 'Lệnh thực thi qua WebSocket LAN xác thực một lần.';
+      });
+    });
+
+    let slideIdx = 3;
+    const slideNum = document.getElementById('slide-num');
+    function updateSlide(delta) {
+      slideIdx = Math.max(1, Math.min(15, slideIdx + delta));
+      slideNum.textContent = `Slide ${slideIdx} / 15`;
+      pcTitle.textContent = `📽️ Đang trình chiếu Slide ${slideIdx} / 15`;
+      pcSub.textContent = 'Bản thuyết trình Đồ án VietDesk';
+    }
+    document.getElementById('btn-prev-slide').addEventListener('click', () => updateSlide(-1));
+    document.getElementById('btn-next-slide').addEventListener('click', () => updateSlide(1));
+
+    const laserPad = document.getElementById('laser-pad');
+    laserPad.addEventListener('mousemove', (e) => {
+      const r = laserPad.getBoundingClientRect();
+      const px = ((e.clientX - r.left) / r.width) * 85 + 7;
+      const py = ((e.clientY - r.top) / r.height) * 80 + 10;
+      laserDot.classList.remove('hidden');
+      laserDot.style.left = px + '%';
+      laserDot.style.top = py + '%';
+    });
+
+    let scanSeq = 1;
+    document.getElementById('btn-sim-scan').addEventListener('click', () => {
+      const code = `VD-VN-2026-00${scanSeq++}`;
+      pcTitle.textContent = `📊 Đã điền vào ô Excel đang chọn: ${code}`;
+      pcSub.textContent = 'Tự động xuống dòng dưới (Enter) sẵn sàng cho lần quét tiếp theo.';
+    });
+  </script>
+</body>
+</html>
