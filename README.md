@@ -35,4 +35,4 @@ Windows có vạch cổng mép và HUD báo trạng thái, không nhận nhấp 
 python -m unittest discover -s tests -v
 ```
 
-[Thư mục thiết kế](thiet-ke/) · [Thiết kế hệ thống](thiet-ke/thiet-ke-he-thong.md) · [Thiết kế giao diện](thiet-ke/thiet-ke-giao-dien.md) · [Bản mẫu giao diện (HTML)](thiet-ke/giao-dien-mau.html) · [scrcpy 5.0.1](https://github.com/Genymobile/scrcpy/releases/tag/v5.0.1)
+[Thư mục thiết kế](thiet-ke/) · [Kế hoạch triển khai](thiet-ke/ke-hoach-trien-khai.md) · [Thiết kế hệ thống](thiet-ke/thiet-ke-he-thong.md) · [Thiết kế giao diện](thiet-ke/thiet-ke-giao-dien.md) · [Bản mẫu giao diện (HTML)](thiet-ke/giao-dien-mau.html) · [scrcpy 5.0.1](https://github.com/Genymobile/scrcpy/releases/tag/v5.0.1)
