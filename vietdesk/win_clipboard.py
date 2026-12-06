@@ -128,7 +128,7 @@ def _dword_flag_is_zero(fmt):
         k.GlobalUnlock(handle)
 
 
-def _is_excluded_from_sync():
+def clipboard_is_private():
     """Respect Windows privacy markers set by password managers or sensitive apps."""
     if FMT_EXCLUDE_MONITOR and u.IsClipboardFormatAvailable(FMT_EXCLUDE_MONITOR):
         return True
@@ -144,7 +144,7 @@ def read_unicode_clipboard(owner=None, retries=5, delay=0.025, abort_check=None)
             return None
         if u.OpenClipboard(owner):
             try:
-                if _is_excluded_from_sync() or not u.IsClipboardFormatAvailable(CF_UNICODETEXT):
+                if clipboard_is_private() or not u.IsClipboardFormatAvailable(CF_UNICODETEXT):
                     return None
                 handle = u.GetClipboardData(CF_UNICODETEXT)
                 if not handle:
@@ -174,32 +174,41 @@ def write_unicode_clipboard(text, owner=None, mark_private=True, retries=5, dela
     """Write Unicode text and tag it against Windows Cloud/History harvesting."""
     if not text:
         return None
-    win_text = normalize_for_windows(text)
-    encoded = win_text.encode("utf-16-le") + b"\x00\x00"
+    encoded = normalize_for_windows(text).encode("utf-16-le") + b"\x00\x00"
+    return write_clipboard_formats([(CF_UNICODETEXT, encoded)], owner, mark_private, retries, delay)
+
+
+def write_clipboard_formats(formats, owner, mark_private=True, retries=5, delay=0.025):
+    """Publish privacy markers before data. Leave sensitive data unpublished if marking fails."""
+    formats = list(formats)
+    if mark_private:
+        privacy_formats = (FMT_EXCLUDE_MONITOR, FMT_CAN_HISTORY, FMT_CAN_CLOUD)
+        if not all(privacy_formats):
+            return None
+        formats = [(fmt, b"\x00" * 4) for fmt in privacy_formats] + formats
     for attempt in range(retries):
         if u.OpenClipboard(owner):
+            handles = {}
             try:
+                for fmt, data in formats:
+                    if not fmt or fmt in handles:
+                        return None
+                    handle = _alloc_bytes(data)
+                    if not handle:
+                        return None
+                    handles[fmt] = handle
                 if not u.EmptyClipboard():
                     return None
-                text_handle = _alloc_bytes(encoded)
-                if not text_handle:
-                    return None
-                if not u.SetClipboardData(CF_UNICODETEXT, text_handle):
-                    k.GlobalFree(text_handle)
-                    return None
-                if mark_private:
-                    if FMT_EXCLUDE_MONITOR:
-                        marker = _alloc_bytes(b"\x00\x00\x00\x00")
-                        if marker and not u.SetClipboardData(FMT_EXCLUDE_MONITOR, marker):
-                            k.GlobalFree(marker)
-                    for fmt in (FMT_CAN_HISTORY, FMT_CAN_CLOUD):
-                        if fmt:
-                            flag = _alloc_bytes(b"\x00\x00\x00\x00")
-                            if flag and not u.SetClipboardData(fmt, flag):
-                                k.GlobalFree(flag)
+                for fmt, _ in formats:
+                    if not u.SetClipboardData(fmt, handles[fmt]):
+                        u.EmptyClipboard()
+                        return None
+                    del handles[fmt]
+                return u.GetClipboardSequenceNumber()
             finally:
+                for handle in handles.values():
+                    k.GlobalFree(handle)
                 u.CloseClipboard()
-            return u.GetClipboardSequenceNumber()
         if attempt + 1 < retries:
             time.sleep(delay)
     return None

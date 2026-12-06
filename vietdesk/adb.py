@@ -149,12 +149,16 @@ class Adb:
 
     def run(self, *args, serial=None, secret=None, timeout=8):
         input_options = {"input": secret} if secret is not None else {"stdin": subprocess.DEVNULL}
-        result = subprocess.run(
-            self.command(*args, serial=serial), capture_output=True,
-            encoding="utf-8", errors="replace", timeout=timeout, env=self.env,
-            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-            **input_options,
-        )
+        try:
+            result = subprocess.run(
+                self.command(*args, serial=serial), capture_output=True,
+                encoding="utf-8", errors="replace", timeout=timeout, env=self.env,
+                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                **input_options,
+            )
+        except subprocess.TimeoutExpired:
+            # Arguments may contain a private file path or a one-time invitation.
+            raise subprocess.TimeoutExpired(["adb", args[0]], timeout) from None
         if result.returncode:
             raise RuntimeError("ADB không thực hiện được yêu cầu: " + args[0])
         return result.stdout.strip()

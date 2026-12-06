@@ -3,3 +3,19 @@ __pycache__/
 .venv/
 vendor/
 dist/
+
+# User data, local settings, and credentials
+settings.json
+.vietdesk-*
+.env
+.env.*
+!.env.example
+adbkey
+adbkey.pub
+*.key
+*.pem
+*.p12
+*.pfx
+*.log
+*.dmp
+private-data/

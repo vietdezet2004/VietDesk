@@ -50,8 +50,8 @@ class AndroidActionsTests(unittest.TestCase):
     def test_composed_vietnamese_set_then_paste_is_one_ordered_action(self):
         session = Session(None, "", None, None)
         session.paste_text("Mình đến rồi")
-        name, data = session.events.popleft()
-        self.assertEqual(name, "raw")
+        name, data, _ = session.events.popleft()
+        self.assertEqual(name, "clipboard_write")
         kind, sequence, paste, length = struct.unpack(">BQBI", data[:14])
         self.assertEqual((kind, sequence, paste), (9, 1, 0))
         self.assertEqual(data[14:14 + length].decode("utf-8"), "Mình đến rồi")

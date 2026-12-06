@@ -63,7 +63,7 @@ sh ./setup-ubuntu.sh
 | Điều khiển laptop từ Android | **Điều khiển laptop** mở Phụ kiện Web với bàn rê đa điểm, phím trình chiếu, bút laser và gửi ảnh. |
 | Theo dõi điện thoại | Xem pin và dung lượng trống. Trong **Cài đặt**, có thể bật Không làm phiền khi trình chiếu hoặc nhận thông báo Android và gợi ý OTP. |
 
-Với clipboard chung, dùng **Tạm dừng chia sẻ** trước khi sao chép OTP hoặc mật khẩu. Phụ kiện Web chỉ mở khi được kích hoạt, đi qua đường hầm ADB và dùng mã mời một lần.
+Với clipboard chung, dùng **Tạm dừng chia sẻ** trước khi sao chép OTP hoặc mật khẩu. Thông báo Windows chỉ báo có thông báo mới dù đã bật theo dõi nội dung để nhận diện OTP. Phụ kiện Web đi qua đường hầm ADB và dùng mã mời một lần. [Quyền riêng tư và dữ liệu lưu cục bộ](SECURITY.md)
 
 ### Phím tắt trên Windows
 

@@ -100,7 +100,7 @@ Cấu hình scrcpy tắt đồng bộ clipboard tự động. Chỉ nhận kết
 - Kết nối chạy trong LAN, không mở cổng điều khiển của VietDesk ra Internet. Kênh chuyển tiếp trên laptop, nếu cần, chỉ lắng nghe loopback. Thiết kế không cần máy chủ trung gian, tài khoản VietDesk hay telemetry.
 - Bản đầu giữ quyền truy cập đầu vào trên Wayland trong phạm vi portal của compositor. Điều khiển qua ADB và clipboard thủ công không cần quyền đọc SMS, danh bạ, thông báo, camera hay micrô trên điện thoại.
 - Mọi tính năng mở rộng ở Mục 6 đều tuân theo cơ chế **bật theo từng mô-đun (opt-in)**: chưa bật thì không khởi tạo tiến trình phụ, không mở cổng cục bộ và không yêu cầu quyền tương ứng. Ảnh chụp màn hình xuyên thiết bị, ảnh từ Clipboard PC, vùng mã VietQR và chuỗi văn bản soạn nhanh chỉ xử lý trong bộ nhớ (RAM) hoặc tệp tạm xóa ngay sau phiên; máy chủ Web nội bộ chỉ lắng nghe loopback (`127.0.0.1`) qua đường hầm `adb reverse` của đúng thiết bị đã xác thực khi người dùng chủ động mở, kèm mã khóa một lần (one-time token).
-- Với mô-đun đọc thông báo & gợi ý OTP qua ADB (Mục 6.7), dữ liệu `dumpsys notification` chỉ phân tích cục bộ trong RAM để trích tiêu đề/OTP mới, không bao giờ ghi ra đĩa hay log; khi chép OTP vào Clipboard Windows phải gắn cờ loại trừ lịch sử/đám mây (`ExcludeClipboardContentFromMonitorProcessing`, `CanIncludeInClipboardHistory=0`, `CanUploadToCloudClipboard=0`) và tự xóa sau thời hạn ngắn nếu nội dung clipboard chưa đổi.
+- Tính năng thông báo do người dùng bật. VietDesk chỉ phân tích nội dung trong RAM và hiển thị lời nhắc chung trên Windows. Mã OTP chỉ giữ tạm để người dùng chép. Clipboard Windows nhận cờ loại trừ lịch sử và đám mây trước khi nhận dữ liệu. [Quy tắc quyền riêng tư](../SECURITY.md)
 
 ## 5. Thiết kế giao diện người dùng
 
@@ -216,7 +216,7 @@ Khi người dùng bật chế độ **Phụ kiện Web (VietDesk Web Companion)
    - Khi người dùng bật tùy chọn *Tự bật Không làm phiền khi trình chiếu*, VietDesk đọc trạng thái `zen_mode` hiện tại của Android trước khi mở chế độ Slide/Laser trên Web Companion (hoặc khi mở cửa sổ trình chiếu màn hình ĐT), chuyển sang chế độ ưu tiên (`cmd notification set_dnd priority` / `on`), và đảm bảo **khôi phục đúng trạng thái DND ban đầu** ngay khi đóng phiên trình chiếu hoặc thoát ứng dụng.
 3. **Đồng bộ Thông báo Android lên Windows Toast & Trích xuất OTP nhanh (Opt-in):**
    - Khi người dùng chủ động bật công tắc *Hiện thông báo ĐT trên máy tính*, một luồng thăm dò chu kỳ thưa (`3–5 giây`) đọc `adb shell dumpsys notification --noredact`, đối chiếu khóa định danh thông báo (`key` + `postTime`) để chỉ bắt thông báo mới phát sinh sau thời điểm bật và lọc theo danh sách ứng dụng quan tâm (Tin nhắn SMS, Điện thoại, Zalo, Ngân hàng...).
-   - Đẩy thông báo lên vùng thông báo góc màn hình Windows thông qua `Shell_NotifyIconW` (`NIF_INFO` balloon/toast thuần Win32, không cần thư viện ngoài).
+   - Phát lời nhắc chung qua `Shell_NotifyIconW` trên Windows. Tiêu đề, nội dung tin nhắn và chữ số OTP giữ ngoài lời nhắc.
    - **Bắt mã OTP thông minh (`Smart OTP`):** Nếu nội dung thông báo khớp mẫu mã xác thực 4–8 chữ số đi kèm từ khóa ngữ cảnh (`OTP`, `mã xác thực`, `verification code`, `ma xac nhan`), cung cấp nút/lệnh *"Chép mã OTP mới nhất"* vào Clipboard riêng tư của Windows kèm bộ hẹn giờ tự dọn sạch sau `45 giây` nếu clipboard chưa bị ghi đè. Giao diện nêu rõ giới hạn: một số bản Android 15+ hoặc HyperOS có thể ẩn nội dung nhạy cảm (`REDACTED`) trên kênh ADB nếu chưa bật quyền tương ứng trên máy.
 
 ### 6.8 Cầu nối USB → Wi‑Fi 1 chạm & Phụ kiện Web v2 (v2.4)

@@ -33,7 +33,7 @@ Cửa sổ Windows có thanh điều hướng bên trái và vùng nội dung co
 | Mục | Nội dung |
 | --- | --- |
 | **Bàn làm việc** | Bản đồ kéo thả điện thoại, lựa chọn bên trái hoặc bên phải, trạng thái chuột, nhóm Dùng nhanh và thẻ Sao chép và dán. Mục **Tùy chỉnh chuyển chuột** chứa vị trí vạch, giữ chuột ở laptop và thử cổng mép tại chỗ trên Windows. |
-| **Thiết bị** | Tên điện thoại, trạng thái đã ghép / đã kết nối / đang điều khiển, bước tiếp theo, pin, dung lượng và mã OTP đã che khi có. |
+| **Thiết bị** | Tên điện thoại, trạng thái đã ghép / đã kết nối / đang điều khiển, bước tiếp theo, pin, dung lượng và nút chép OTP khi có mã. |
 | **Công cụ** | Xem màn hình, gõ tiếng Việt, kệ trao đổi, Phụ kiện Web, chụp màn hình, tìm điện thoại, âm thanh, quay màn hình, camera và các tác vụ tệp hoặc ảnh. |
 | **Cài đặt** | Màn hình cho cổng mép, thời gian giữ chuột, tùy chọn xem màn hình, thông báo và trình chiếu. |
 

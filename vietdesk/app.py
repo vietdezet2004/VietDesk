@@ -21,11 +21,14 @@ from .actions import AndroidActions
 from .dnd import DndGuard
 from .gestures import PORTAL_SPAN
 from .media_bridge import MediaBridge
-from .notifications import NotificationPoller, mask_otp
+from .notifications import NotificationPoller
 from .runtime import runtime
 from .session import Session
 from .telemetry import DeviceTelemetry, LowBatteryTracker, fetch_telemetry
 from . import desk_ui, preview, settings, theme
+
+
+OTP_LIFETIME = 45
 
 
 @dataclass(frozen=True)
@@ -156,6 +159,8 @@ class App:
         self.next_telemetry_at = 0.0
         self.next_notif_at = 0.0
         self.latest_otp = ""
+        self.otp_deadline = 0.0
+        self.otp_clipboard_sequence = None
         self.tray = None
         self.shelf = None
         self.web = None
@@ -309,13 +314,13 @@ class App:
                 self.pull_latest_photo if self.current and not self.busy else None,
             ))
         if latest_otp:
-            items.append((f"Chép mã OTP vừa nhận ({mask_otp(latest_otp)})", self.copy_latest_otp))
+            items.append(("Chép mã OTP vừa nhận", self.copy_latest_otp))
         items.extend([
             ("Mở khóa chuột ở laptop" if self.mouse_locked_var.get() else "Khóa chuột ở laptop",
              lambda: self._toggle_setting(self.mouse_locked_var, self.on_mouse_lock_changed)),
             ("Tiếp tục Clipboard chung" if self.clip_paused_var.get() else "Tạm dừng Clipboard chung",
              (lambda: self._toggle_setting(self.clip_paused_var, self.on_clipboard_pause_changed))
-             if self.shared_clip_var.get() and not self.busy else None),
+             if not self.busy else None),
             ("Ngắt kết nối", self.stop_session if connected and not self.busy else None),
             ("Thoát hẳn", self.quit),
         ])
@@ -382,8 +387,6 @@ class App:
         self.preview_audio_var.set(profile.get("preview_audio", False))
         self.auto_dnd_var.set(profile.get("auto_dnd", False))
         self.notif_sync_var.set(profile.get("notif_sync", False))
-        if not profile["shared_clipboard"]:
-            self.clip_paused_var.set(False)
         self.monitor_device = profile["monitor"]
         self._refresh_monitor_choices(preserve_saved=True)
         self.draw_portal()
@@ -549,8 +552,6 @@ class App:
         self.inbox.put(("local_copy", (self.generation, text)))
 
     def on_clipboard_mode_changed(self):
-        if not self.shared_clip_var.get():
-            self.clip_paused_var.set(False)
         self._persist_current_preferences()
         self._reconfigure_clipboard_session(
             "Đã bật Clipboard chung hai chiều." if self.shared_clip_var.get()
@@ -564,7 +565,7 @@ class App:
         if self.clip_sync:
             self.clip_sync.set_paused(paused)
         self._reconfigure_clipboard_session(
-            "Đã tạm dừng Clipboard chung để bạn sao chép OTP / mật khẩu an toàn."
+            "Đã tạm dừng chia sẻ clipboard."
             if paused else "Đã tiếp tục Clipboard chung từ lần sao chép tiếp theo."
         )
 
@@ -617,6 +618,7 @@ class App:
                 self.executor.submit(new_session.close)
                 return
             self.session = new_session
+            new_session.set_clipboard_paused(bool(self.clip_paused_var.get()))
             if self.capture:
                 self.capture.notify = notify
                 self.capture.set_session(new_session)
@@ -771,7 +773,7 @@ class App:
 
         self.shared_clip_check.configure(state="disabled" if self.busy else "normal")
         self.pause_clip_check.configure(
-            state="normal" if self.shared_clip_var.get() and not self.busy else "disabled"
+            state="normal" if not self.busy else "disabled"
         )
         self.remembered_button.configure(
             text=f"Kết nối lại {saved_model}" if has_saved else "Kết nối lại điện thoại",
@@ -844,7 +846,7 @@ class App:
             state="normal" if can_media else "disabled",
         )
         if self.latest_otp:
-            self.otp_button.configure(text=f"🔑 Chép OTP ({mask_otp(self.latest_otp)})")
+            self.otp_button.configure(text="Chép mã OTP")
             if not self.otp_button.winfo_manager():
                 self.otp_button.pack(anchor="w", pady=(7, 0))
         elif self.otp_button.winfo_manager():
@@ -852,7 +854,7 @@ class App:
         can_clip_io = bool(self.session and not self.busy and not self.clip_paused_var.get())
         self.send.configure(state="normal" if can_clip_io else "disabled")
         self.get.configure(state="normal" if can_clip_io and not self._effective_autosync() else "disabled")
-        self.compose_btn.configure(state="normal" if self.session and not self.busy else "disabled")
+        self.compose_btn.configure(state="normal" if can_clip_io else "disabled")
         self.draw_portal()
 
     def _submit(self, work, done, discard=None):
@@ -872,7 +874,7 @@ class App:
                 return
             from .win_clipboard import write_unicode_clipboard
 
-            write_unicode_clipboard(text, mark_private=True)
+            write_unicode_clipboard(text, owner=self.root.winfo_id(), mark_private=True)
         else:
             self.root.clipboard_clear()
             self.root.clipboard_append(text)
@@ -914,8 +916,9 @@ class App:
                 continue
             if event == "bg_notifs":
                 self.notif_inflight = False
-                gen, payload = value
-                if gen == self.generation and payload is not None:
+                gen, poller, payload = value
+                if (gen == self.generation and poller is self.notif_poller
+                        and self.notif_sync_var.get() and payload is not None):
                     self._apply_polled_notifications(*payload)
                     self._update()
                 continue
@@ -979,6 +982,8 @@ class App:
             elif event == "toggle_record":
                 self.toggle_recording()
             elif event == "clipboard":
+                if self.clip_paused_var.get():
+                    continue
                 if detail:
                     self._write_laptop_clipboard(detail)
                     self.status.set("Đã lấy văn bản từ Android. Bạn có thể dán trên laptop.")
@@ -1005,6 +1010,9 @@ class App:
                 self.status.set(detail)
                 if event == "status" and self.active:
                     self._show_hud("android", detail)
+            self._update()
+        if self.latest_otp and time.monotonic() >= self.otp_deadline:
+            self.latest_otp = ""
             self._update()
         if self.preview_process and self.preview_process.poll() is not None:
             code = self.preview_process.returncode
@@ -1296,10 +1304,9 @@ class App:
                     "ADB_SERVER_SOCKET": f"tcp:127.0.0.1:{self.adb.port}",
                     "SCRCPY_SERVER_PATH": str(server),
                 }
-                clip_flag = "--clipboard-autosync" if want_autosync else "--no-clipboard-autosync"
                 window = subprocess.Popen(
                     [str(scrcpy), "--serial=" + serial, "--no-video", "--no-audio", "--mouse=uhid",
-                     "--keyboard=uhid", clip_flag, "--window-title=VietDesk - Android"],
+                     "--keyboard=uhid", "--no-clipboard-autosync", "--window-title=VietDesk - Android"],
                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env,
                 )
                 return None, None, window
@@ -1324,6 +1331,8 @@ class App:
                 self.status.set("Android vừa ngắt phiên ngay sau khi mở. Hãy kiểm tra lại kết nối rồi thử lại.")
                 return
             self.session, self.preview_process = session, window
+            if session:
+                session.set_clipboard_paused(bool(self.clip_paused_var.get()))
             self.session_failed = False
             self.paired_only = False
             if controller:
@@ -1338,7 +1347,7 @@ class App:
                     test_mode=False,
                 )
             self._sync_local_clipboard_watcher()
-            self.notif_poller.reset()
+            self.notif_poller = NotificationPoller()
             self.low_batt_tracker.reset()
             self.next_telemetry_at = 0.0
             self.next_notif_at = time.monotonic() + 1.5
@@ -1350,10 +1359,10 @@ class App:
                 self.pairing.grid_remove()
             if self.monitor_missing:
                 self.status.set(
-                    "Đã kết nối Clipboard chung, nhưng màn hình đã chọn cho cổng mép đang ngắt kết nối nên chuyển chuột tạm dừng."
+                    "Đã kết nối điện thoại. Cổng mép tạm dừng vì màn hình đã chọn đang ngắt kết nối."
                 )
             elif controller:
-                self.status.set("Đã kết nối! Đẩy chuột vào cổng mép để sang điện thoại, sao chép văn bản để dùng Clipboard chung.")
+                self.status.set("Đã kết nối. Đẩy chuột vào cổng mép để sang điện thoại.")
                 self._show_hud("locked" if self.mouse_locked_var.get() else "ready")
             else:
                 self.status.set("Dùng cửa sổ điều khiển scrcpy để thao tác Android.")
@@ -1388,15 +1397,13 @@ class App:
         self._pause_portal_for_preview(True)
         adb, serial = self.adb, self.current.serial
         generation = self.generation
-        # The control-only session retains the privacy-aware Windows clipboard bridge.
-        autosync = sys.platform != "win32" and not self.session and self._effective_autosync()
         screen_off = bool(self.screen_off_var.get()) and not package
         with_audio = bool(self.preview_audio_var.get())
 
         def work():
             try:
                 return preview.launch(
-                    adb, runtime(), serial, screen_off=screen_off, autosync=autosync, package=package, audio=with_audio
+                    adb, runtime(), serial, screen_off=screen_off, package=package, audio=with_audio
                 )
             except (OSError, RuntimeError) as error:
                 return error
@@ -1577,12 +1584,14 @@ class App:
             self.hud.hide_laser()
 
     def _handle_web_command(self, web, command):
-        if web is not self.web or not self.session or self.session.closed.is_set() or self.active:
+        if web is not self.web or web.expired() or not self.session or self.session.closed.is_set() or self.active:
             return
         from .hud import WindowsHud
         from .web_windows import execute
 
         action, value = command
+        if action == "text" and self.clip_paused_var.get():
+            return
         try:
             if action == "laser" and self.hud is None:
                 self.hud = WindowsHud(self.root)
@@ -1616,14 +1625,16 @@ class App:
         if sys.platform == "win32" and self.notif_sync_var.get() and not self.notif_inflight and now >= self.next_notif_at:
             self.notif_inflight = True
             self.next_notif_at = now + 4.5
+            poller = self.notif_poller
 
             def run_notifs():
                 try:
                     raw = adb.run("shell", "dumpsys notification --noredact", serial=serial, timeout=5)
-                    payload = self.notif_poller.process_dump(raw)
+                    fresh, otp, redacted = poller.process_dump(raw)
+                    payload = bool(fresh), otp, redacted
                 except Exception:
                     payload = None
-                self.inbox.put(("bg_notifs", (gen, payload)))
+                self.inbox.put(("bg_notifs", (gen, poller, payload)))
 
             self.bg_executor.submit(run_notifs)
 
@@ -1632,18 +1643,16 @@ class App:
             self.status.set("Android đang ẩn nội dung thông báo nhạy cảm (REDACTED) trên kênh ADB của máy này.")
         if latest_otp:
             self.latest_otp = latest_otp
-            msg = f"Đã nhận mã OTP mới ({mask_otp(latest_otp)}) · Bấm 'Chép OTP' để lấy (tự xóa sau 45 giây)."
+            self.otp_deadline = time.monotonic() + OTP_LIFETIME
+            msg = "Đã nhận mã OTP mới. Chọn Chép mã OTP trong vòng 45 giây."
             self.status.set(msg)
             if self.tray:
                 with suppress(OSError):
                     self.tray.notify_balloon("VietDesk · Mã OTP mới", msg)
             return
         if fresh and self.tray:
-            newest = fresh[-1]
-            title = newest.title or newest.package
-            body = newest.text or "Thông báo mới từ điện thoại Android"
             with suppress(OSError):
-                self.tray.notify_balloon(f"📱 {title}", body)
+                self.tray.notify_balloon("VietDesk", "Có thông báo mới trên điện thoại.")
 
     def on_auto_dnd_changed(self):
         self._persist_current_preferences()
@@ -1657,34 +1666,45 @@ class App:
 
     def on_notif_sync_changed(self):
         self._persist_current_preferences()
-        self.notif_poller.reset()
+        self.notif_poller = NotificationPoller()
         if self.notif_sync_var.get():
             self.next_notif_at = time.monotonic() + 0.5
-            self.status.set("Đã bật nhận thông báo mới từ điện thoại & gợi ý mã OTP (xử lý thuần RAM).")
+            self.status.set("Đã bật nhận thông báo chung và gợi ý mã OTP. Nội dung được xử lý cục bộ.")
         else:
             self.latest_otp = ""
+            self._clear_otp_clipboard()
             self.status.set("Đã tắt theo dõi thông báo từ điện thoại.")
         self._update()
 
     def copy_latest_otp(self):
         otp = self.latest_otp
-        if not otp:
+        if sys.platform != "win32" or not otp or time.monotonic() >= self.otp_deadline:
+            return
+        from .win_clipboard import write_unicode_clipboard
+
+        seq = write_unicode_clipboard(otp, owner=self.root.winfo_id(), mark_private=True)
+        if seq is None:
+            self.status.set("Không ghi được mã OTP vào clipboard với chế độ riêng tư.")
             return
         self.latest_otp = ""
-        if sys.platform == "win32":
-            from .win_clipboard import clear_clipboard_if_sequence, write_unicode_clipboard
-
-            seq = write_unicode_clipboard(otp, owner=self.root.winfo_id(), mark_private=True)
-            if seq is not None:
-                self.root.after(45000, lambda expected=seq: clear_clipboard_if_sequence(expected))
-        else:
-            self.root.clipboard_clear()
-            self.root.clipboard_append(otp)
-        self.status.set("Đã chép mã OTP vào Clipboard riêng tư (tự động xóa sau 45 giây nếu chưa chép mục mới).")
+        self.otp_clipboard_sequence = seq
+        self.root.after(OTP_LIFETIME * 1000, lambda: self._clear_otp_clipboard(seq))
+        self.status.set("Đã chép mã OTP. VietDesk sẽ xóa sau 45 giây nếu clipboard chưa đổi.")
         self._update()
+
+    def _clear_otp_clipboard(self, expected=None):
+        seq = self.otp_clipboard_sequence
+        if seq is None or (expected is not None and expected != seq):
+            return
+        from .win_clipboard import clear_clipboard_if_sequence
+
+        clear_clipboard_if_sequence(seq, owner=self.root.winfo_id())
+        self.otp_clipboard_sequence = None
 
     def send_clipboard_image(self):
         if sys.platform != "win32":
+            return
+        if self.clip_paused_var.get():
             return
         if self.busy or not self.current or not self.adb:
             self.status.set("Kết nối với điện thoại trước khi đẩy ảnh từ Clipboard.")
@@ -1697,7 +1717,7 @@ class App:
             self.status.set(str(error))
             return
         if not png:
-            self.status.set("Clipboard Windows hiện chưa có hình ảnh để gửi sang điện thoại.")
+            self.status.set("Clipboard Windows không có ảnh có thể chia sẻ.")
             return
 
         def done(_target):
@@ -1884,8 +1904,15 @@ class App:
             return
 
     def open_compose(self):
-        if not self.session or self.compose:
+        if self.compose:
             return
+        if not self.session or self.session.closed.is_set() or self.clip_paused_var.get():
+            if self.capture:
+                self.capture.block_portal.clear()
+            if self.clip_paused_var.get():
+                self.status.set("Clipboard đang tạm dừng.")
+            return
+        session = self.session
         dialog = self.compose = tk.Toplevel(self.root)
         dialog.title("Soạn nhanh tiếng Việt")
         dialog.attributes("-topmost", True)
@@ -1905,11 +1932,17 @@ class App:
             dialog.destroy()
 
         def send():
-            if not self.session or self.session.closed.is_set():
+            if self.session is not session or session.closed.is_set():
                 note.set("Android đã ngắt kết nối. Bạn vẫn có thể sao chép nội dung đang soạn.")
                 return
+            if self.clip_paused_var.get():
+                note.set("Clipboard đang tạm dừng.")
+                return
             try:
-                self.session.paste_text(text.get("1.0", "end-1c"))
+                session.paste_text(text.get("1.0", "end-1c"))
+            except RuntimeError as error:
+                note.set(str(error))
+                return
             except (ValueError, UnicodeError):
                 note.set("Hãy nhập văn bản nằm trong giới hạn clipboard của phiên.")
                 return
@@ -1936,7 +1969,16 @@ class App:
         if not self.session or self.clip_paused_var.get():
             return
         try:
-            self.session.clipboard_set(self.root.clipboard_get(), quiet=False)
+            if sys.platform == "win32":
+                from .win_clipboard import read_unicode_clipboard
+
+                text = read_unicode_clipboard(owner=self.root.winfo_id())
+            else:
+                text = self.root.clipboard_get()
+            if not text:
+                self.status.set("Clipboard không có văn bản có thể chia sẻ.")
+                return
+            self.session.clipboard_set(text, quiet=False)
             self.status.set("Đang gửi văn bản từ laptop sang Android…")
         except (tk.TclError, ValueError) as error:
             self.status.set("Clipboard laptop không có văn bản." if isinstance(error, tk.TclError) else str(error))
@@ -1970,7 +2012,8 @@ class App:
             self.executor.submit(self.dnd_guard.exit)
         self.telemetry = DeviceTelemetry()
         self.latest_otp = ""
-        self.notif_poller.reset()
+        self._clear_otp_clipboard()
+        self.notif_poller = NotificationPoller()
         if self.clip_sync:
             self.clip_sync.close()
             self.clip_sync = None
@@ -2011,6 +2054,8 @@ class App:
         if self.quitting:
             return
         self.quitting = True
+        self.latest_otp = ""
+        self._clear_otp_clipboard()
         self.close_web_companion()
         if self.shelf:
             self.shelf.close()

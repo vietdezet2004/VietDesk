@@ -52,6 +52,31 @@ class WatchdogTests(unittest.TestCase):
         session.clipboard_set("new")
         self.assertEqual(list(session.events), [("key", 4, True)])
 
+    def test_pause_cancels_queued_read_and_compose(self):
+        session = Session(None, "phone", None, None)
+        session.clipboard_get()
+        session.paste_text("synthetic compose message")
+        session.set_clipboard_paused(True)
+        self.assertIsNone(session.clip_request)
+        self.assertFalse(session.events)
+        with self.assertRaises(RuntimeError):
+            session.paste_text("synthetic private message")
+        session.set_clipboard_paused(False)
+        session.clipboard_get()
+        self.assertEqual(session.events[0][0], "clipboard_read")
+
+    def test_paused_compose_hotkey_does_not_leave_portal_blocked(self):
+        app = App.__new__(App)
+        app.session = Session(None, "phone", None, None)
+        app.compose = None
+        app.capture = Mock()
+        app.status = Mock()
+        app.clip_paused_var = Mock()
+        app.clip_paused_var.get.return_value = True
+        app.open_compose()
+        app.capture.block_portal.clear.assert_called_once_with()
+        self.assertIsNone(app.compose)
+
 
 class ActionsTests(unittest.TestCase):
     def test_url_and_shell_arguments_preserve_query_without_execution(self):

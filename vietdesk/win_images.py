@@ -7,7 +7,7 @@ import time
 import zlib
 
 from .actions import PNG_SIGNATURE
-from .win_clipboard import FMT_CAN_CLOUD, FMT_CAN_HISTORY, FMT_EXCLUDE_MONITOR, _alloc_bytes, k, u
+from .win_clipboard import clipboard_is_private, k, u, write_clipboard_formats
 
 CF_BITMAP = 2
 CF_DIB = 8
@@ -188,32 +188,9 @@ def _png_to_dib(png):
 
 def copy_image(raw_image, owner):
     dib, png = _image_to_dib_and_png(raw_image)
-    formats = [(CF_DIB, dib), (u.RegisterClipboardFormatW("PNG"), png),
-               (FMT_EXCLUDE_MONITOR, b"\1\0\0\0"), (FMT_CAN_HISTORY, b"\0" * 4),
-               (FMT_CAN_CLOUD, b"\0" * 4)]
-    handles = {}
-    try:
-        for fmt, data in formats:
-            _check(fmt)
-            handle = _alloc_bytes(data)
-            _check(handle)
-            handles[fmt] = handle
-        for _ in range(6):
-            if u.OpenClipboard(owner):
-                break
-            time.sleep(0.025)
-        else:
-            raise OSError("Clipboard Windows đang bận.")
-        try:
-            _check(u.EmptyClipboard())
-            for fmt in (FMT_EXCLUDE_MONITOR, FMT_CAN_HISTORY, FMT_CAN_CLOUD, CF_DIB, formats[1][0]):
-                _check(u.SetClipboardData(fmt, handles[fmt]))
-                del handles[fmt]
-        finally:
-            u.CloseClipboard()
-    finally:
-        for handle in handles.values():
-            k.GlobalFree(handle)
+    formats = [(CF_DIB, dib), (u.RegisterClipboardFormatW("PNG"), png)]
+    if write_clipboard_formats(formats, owner, retries=6) is None:
+        raise OSError("Không ghi được ảnh vào clipboard Windows với chế độ riêng tư.")
 
 
 def _read_global_bytes(handle, max_bytes=85_000_000):
@@ -237,6 +214,8 @@ def read_clipboard_png(owner=None, retries=6, delay=0.025):
     for attempt in range(retries):
         if u.OpenClipboard(owner):
             try:
+                if clipboard_is_private():
+                    return None
                 if png_fmt and u.IsClipboardFormatAvailable(png_fmt):
                     raw_png = _extract_png_slice(_read_global_bytes(u.GetClipboardData(png_fmt)))
                     if raw_png:

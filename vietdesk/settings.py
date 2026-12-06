@@ -7,6 +7,8 @@ import re
 import sys
 import tempfile
 
+from .adb import endpoint
+
 
 LAYOUT_VERSION = 2
 
@@ -41,20 +43,25 @@ def sanitize_profile(raw):
     side = raw.get("side") if raw.get("side") in ("left", "right") else DEFAULT_PROFILE["side"]
     try:
         portal_top = max(5, min(70, int(round(float(raw.get("portal_top", DEFAULT_PROFILE["portal_top"]))))))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         portal_top = DEFAULT_PROFILE["portal_top"]
-    if int(raw.get("layout_version", 1) or 1) < LAYOUT_VERSION:
+    try:
+        layout_version = int(raw.get("layout_version", 1))
+    except (TypeError, ValueError, OverflowError):
+        layout_version = 1
+    if layout_version < LAYOUT_VERSION:
         # Older profiles used a long 55% portal in the middle; move to the short bottom portal.
         portal_top = DEFAULT_PROFILE["portal_top"]
     try:
         portal_delay = max(80, min(300, int(round(float(raw.get("portal_delay", DEFAULT_PROFILE["portal_delay"]))))))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         portal_delay = DEFAULT_PROFILE["portal_delay"]
     monitor = raw.get("monitor") if isinstance(raw.get("monitor"), str) else ""
     model = str(raw.get("model") or DEFAULT_PROFILE["model"])[:100]
-    # Preserve the earlier default for profiles saved before this field existed.
-    shared_clipboard = bool(raw.get("shared_clipboard", True))
-    last_endpoint = str(raw.get("last_endpoint") or "").strip()[:64]
+    try:
+        last_endpoint = endpoint(str(raw.get("last_endpoint") or ""))
+    except ValueError:
+        last_endpoint = ""
     return {
         "model": model,
         "monitor": monitor[:128],
@@ -62,10 +69,10 @@ def sanitize_profile(raw):
         "portal_top": portal_top,
         "layout_version": LAYOUT_VERSION,
         "portal_delay": portal_delay,
-        "shared_clipboard": shared_clipboard,
-        "preview_audio": bool(raw.get("preview_audio", False)),
-        "auto_dnd": bool(raw.get("auto_dnd", False)),
-        "notif_sync": bool(raw.get("notif_sync", False)),
+        "shared_clipboard": raw.get("shared_clipboard") is True,
+        "preview_audio": raw.get("preview_audio") is True,
+        "auto_dnd": raw.get("auto_dnd") is True,
+        "notif_sync": raw.get("notif_sync") is True,
         "last_endpoint": last_endpoint,
     }
 
@@ -109,21 +116,39 @@ def update_profile(saved, guid, **updates):
     }
 
 
+def _sanitize_state(saved):
+    if not isinstance(saved, dict):
+        return {}
+    raw_devices = saved.get("devices")
+    devices = {
+        guid: sanitize_profile(profile)
+        for guid, profile in raw_devices.items()
+        if valid_guid(guid) and isinstance(profile, dict)
+    } if isinstance(raw_devices, dict) else {}
+    legacy = saved.get("guid")
+    if valid_guid(legacy) and legacy not in devices:
+        devices[legacy] = sanitize_profile(saved)
+    guid = active_guid(saved)
+    if guid:
+        return {"last_guid": guid, "devices": devices}
+    return {"devices": devices} if devices else {}
+
+
 def read():
     try:
         saved = json.loads(location().read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
-    return saved if isinstance(saved, dict) else {}
+    return _sanitize_state(saved)
 
 
 def write(settings):
     path = location()
-    path.parent.mkdir(parents=True, exist_ok=True)
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     fd, temp = tempfile.mkstemp(prefix=".vietdesk-", dir=path.parent)
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as file:
-            json.dump(settings, file, ensure_ascii=False, indent=2)
+            json.dump(_sanitize_state(settings), file, ensure_ascii=False, indent=2)
         os.replace(temp, path)
     finally:
         Path(temp).unlink(missing_ok=True)

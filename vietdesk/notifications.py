@@ -111,14 +111,6 @@ def extract_otp(title, text):
     return None
 
 
-def mask_otp(code):
-    if not code or len(code) < 4:
-        return "••••"
-    if len(code) <= 5:
-        return code[:2] + "•" * (len(code) - 2)
-    return code[:2] + "•" * (len(code) - 4) + code[-2:]
-
-
 class NotificationPoller:
     """Stateful diff tracker so only newly arrived notifications fire toasts."""
 

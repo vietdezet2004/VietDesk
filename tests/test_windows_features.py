@@ -60,7 +60,33 @@ class SettingsProfileTests(unittest.TestCase):
         self.assertEqual(profile["model"], "Redmi Note")
         self.assertEqual(profile["side"], "right")
         self.assertEqual(profile["portal_top"], 70)
-        self.assertTrue(profile["shared_clipboard"])
+        self.assertFalse(profile["shared_clipboard"])
+
+    def test_profile_write_keeps_only_configuration_and_explicit_opt_ins(self):
+        raw = {
+            "guid": "adb-test-phone",
+            "qr_token": "demo-pairing-token",
+            "devices": {
+                "adb-test-phone": {
+                    "notif_sync": True,
+                    "shared_clipboard": "false",
+                    "last_endpoint": "192.168.1.44:32100",
+                    "clipboard": "fixture-text",
+                },
+                "invalid-id": {"model": "ignored"},
+            },
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg_file = Path(tmp) / "settings.json"
+            with patch("vietdesk.settings.location", return_value=cfg_file):
+                settings.write(raw)
+                stored = cfg_file.read_text(encoding="utf-8")
+                profile = settings.get_profile(settings.read())
+        for value in ("demo-pairing-token", "fixture-text", "invalid-id"):
+            self.assertNotIn(value, stored)
+        self.assertTrue(profile["notif_sync"])
+        self.assertFalse(profile["shared_clipboard"])
+        self.assertEqual(profile["last_endpoint"], "192.168.1.44:32100")
 
 
 class StageGuidanceTests(unittest.TestCase):

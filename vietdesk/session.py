@@ -80,6 +80,7 @@ class Session:
         self.condition = threading.Condition()
         self.clip_lock = threading.Lock()
         self.clip_request = None
+        self.clipboard_revision = 0
         self.sequence = 0
         self._sent_echoes = deque(maxlen=8)
         self._quiet_sequences = set()
@@ -138,10 +139,15 @@ class Session:
         with self.clip_lock:
             self.clipboard_paused = bool(paused)
             if self.clipboard_paused:
-                self.clip_request = None
+                self.clipboard_revision += 1
+                if self.clip_request == "queued":
+                    self.clip_request = None
+                elif self.clip_request == "read":
+                    self.clip_request = "expired"
                 self._sent_echoes.clear()
                 with self.condition:
-                    self.events = deque(event for event in self.events if event[0] != "clipboard_write")
+                    self.events = deque(event for event in self.events if event[0] not in
+                                        ("clipboard_read", "clipboard_write"))
 
     def post(self, operation, *args):
         with self.condition:
@@ -189,7 +195,7 @@ class Session:
             self.keys.clear()
             self.buttons = 0
             return wire.keyboard(self.keys) + wire.mouse(0)
-        if name in ("raw", "clipboard_write"):
+        if name in ("raw", "clipboard_read", "clipboard_write"):
             return args[0]
         raise ConnectionError("Mạng bị nghẽn. Đã dừng phiên để trả chuột về máy tính.")
 
@@ -202,7 +208,16 @@ class Session:
                         return
                     event = self.events.popleft()
                 payload = self._encode(event)
-                if payload:
+                if event[0] in ("clipboard_read", "clipboard_write"):
+                    with self.clip_lock:
+                        if self.clipboard_paused or event[2] != self.clipboard_revision:
+                            continue
+                        if event[0] == "clipboard_read":
+                            if self.clip_request != "queued":
+                                continue
+                            self.clip_request = "read"
+                        self.socket.sendall(payload)
+                elif payload:
                     self.socket.sendall(payload)
         except (OSError, ValueError):
             self._handle_loss()
@@ -230,9 +245,12 @@ class Session:
                     now = time.monotonic()
                     with self.clip_lock:
                         request = self.clip_request
-                        if request == "read":
+                        if request == "expired":
                             self.clip_request = None
-                            deliver_mode = "clipboard"
+                        elif request == "read":
+                            self.clip_request = None
+                            if not self.clipboard_paused:
+                                deliver_mode = "clipboard"
                         elif self.clipboard_autosync and not self.clipboard_paused and payload:
                             if not self._consume_echo(payload, now):
                                 deliver_mode = "clipboard_auto"
@@ -294,11 +312,16 @@ class Session:
                 raise RuntimeError("Clipboard chung đang tạm dừng.")
             if self.clip_request is not None:
                 raise RuntimeError("Đang chờ clipboard của điện thoại.")
-            self.clip_request = "read"
-        self.post("raw", bytes((8, 0)))
+            self.clip_request = "queued"
+            self.post("clipboard_read", bytes((8, 0)), self.clipboard_revision)
 
     def expire_clipboard_request(self):
         with self.clip_lock:
+            if self.clip_request == "queued":
+                self.clip_request = None
+                with self.condition:
+                    self.events = deque(event for event in self.events if event[0] != "clipboard_read")
+                return True
             if self.clip_request == "read":
                 # The protocol does not tag reads. Do not let a late result satisfy a new request.
                 self.clip_request = "expired"
@@ -310,14 +333,16 @@ class Session:
             if self.clipboard_paused:
                 return
             seq = self._record_outbound_clip_locked(text, quiet=quiet)
-            self.post("clipboard_write", wire.clipboard_set(text, seq))
+            self.post("clipboard_write", wire.clipboard_set(text, seq), self.clipboard_revision)
 
     def paste_text(self, text):
         with self.clip_lock:
+            if self.clipboard_paused:
+                raise RuntimeError("Clipboard chung đang tạm dừng.")
             seq = self._record_outbound_clip_locked(text)
-        frames = wire.clipboard_set(text, seq)
-        frames += wire.keyboard({224, 25}) + wire.keyboard(set())
-        self.post("raw", frames)
+            frames = wire.clipboard_set(text, seq)
+            frames += wire.keyboard({224, 25}) + wire.keyboard(set())
+            self.post("clipboard_write", frames, self.clipboard_revision)
 
     def _mark_closed(self):
         with self.condition:

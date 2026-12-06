@@ -4,11 +4,11 @@ import sys
 import unittest
 from unittest.mock import Mock, patch
 
+from vietdesk.app import App
 from vietdesk.dnd import DndGuard
 from vietdesk.notifications import (
     NotificationPoller,
     extract_otp,
-    mask_otp,
     parse_notifications,
 )
 
@@ -70,7 +70,6 @@ class NotificationAndSmartOtpTests(unittest.TestCase):
         self.assertEqual(fresh1[0].title, "Nhóm Đồ Án")
         self.assertEqual(fresh1[1].package, "com.google.android.apps.messaging")
         self.assertEqual(otp1, "482910")
-        self.assertEqual(mask_otp(otp1), "48••10")
         self.assertFalse(warn_redacted)
 
         # Re-polling identical dump produces nothing
@@ -93,9 +92,56 @@ class NotificationAndSmartOtpTests(unittest.TestCase):
         self.assertEqual(len(items), 1)
         self.assertTrue(items[0].redacted)
 
+    def test_windows_notification_contains_no_title_body_or_otp(self):
+        app = App.__new__(App)
+        app.tray = Mock()
+        app.status = Mock()
+        app._apply_polled_notifications(True, None, False)
+        app.tray.notify_balloon.assert_called_once_with("VietDesk", "Có thông báo mới trên điện thoại.")
+        app._apply_polled_notifications(True, "123456", False)
+        self.assertEqual(app.latest_otp, "123456")
+        self.assertNotIn("123456", str(app.status.set.call_args))
+        self.assertNotIn("123456", str(app.tray.notify_balloon.call_args))
+
 
 @unittest.skipUnless(sys.platform == "win32", "Windows clipboard sequence check.")
 class ClipboardSequenceClearTests(unittest.TestCase):
+    def test_private_write_refuses_to_publish_payload_when_a_marker_fails(self):
+        from vietdesk import win_clipboard as clipboard
+
+        with patch.object(clipboard.u, "OpenClipboard", return_value=True), \
+             patch.object(clipboard.u, "EmptyClipboard", return_value=True), \
+             patch.object(clipboard.u, "CloseClipboard", return_value=True), \
+             patch.object(clipboard, "_alloc_bytes", side_effect=(100, 101, 102, 103)), \
+             patch.object(clipboard.k, "GlobalFree"), \
+             patch.object(clipboard.u, "SetClipboardData", side_effect=(True, False)) as publish:
+            self.assertIsNone(clipboard.write_unicode_clipboard("demo-only"))
+        self.assertEqual([call.args[0] for call in publish.call_args_list],
+                         [clipboard.FMT_EXCLUDE_MONITOR, clipboard.FMT_CAN_HISTORY])
+
+    def test_manual_send_uses_privacy_filtered_read(self):
+        app = App.__new__(App)
+        app.session = Mock()
+        app.status = Mock()
+        app.root = Mock()
+        app.clip_paused_var = Mock()
+        app.clip_paused_var.get.return_value = False
+        with patch("vietdesk.win_clipboard.read_unicode_clipboard", return_value=None) as read:
+            app.send_clipboard()
+        read.assert_called_once_with(owner=app.root.winfo_id.return_value)
+        app.root.clipboard_get.assert_not_called()
+        app.session.clipboard_set.assert_not_called()
+
+    def test_private_image_is_not_read_for_transfer(self):
+        from vietdesk import win_images
+
+        with patch.object(win_images.u, "OpenClipboard", return_value=True), \
+             patch.object(win_images.u, "CloseClipboard"), \
+             patch.object(win_images, "clipboard_is_private", return_value=True), \
+             patch.object(win_images.u, "GetClipboardData") as read_data:
+            self.assertIsNone(win_images.read_clipboard_png())
+        read_data.assert_not_called()
+
     def test_only_clears_clipboard_when_sequence_matches(self):
         from vietdesk import win_clipboard
 
