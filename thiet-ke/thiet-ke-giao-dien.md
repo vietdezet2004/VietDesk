@@ -77,9 +77,10 @@ F8 mở hộp thoại soạn tiếng Việt trên laptop. Hình dưới minh h�
        | [VN → K70]  Chiều nay 5h họp nhóm đồ án nhé!   [Gửi & Dán ↵]|
        +------------------------------------------------------------+
          Gõ bằng Unikey/EVKey trên Laptop · Enter để dán · Esc để hủy
+         [ ] Dán xong, nhấn Enter trên điện thoại để gửi
 ```
 
-- **Hành vi:** Khi đang điều khiển Android và con trỏ văn bản đang đặt trong Zalo, Messenger hoặc trình duyệt trên điện thoại, bấm `F8` sẽ tạm trả quyền bàn phím cho ô nhập nổi giữa màn hình laptop. Người dùng gõ tiếng Việt có dấu bình thường bằng bộ gõ máy tính, bấm `Enter` → VietDesk đẩy chuỗi UTF‑8 sang clipboard phiên `scrcpy`, phát tổ hợp dán vào ô nhập trên Android, đóng thanh Spotlight và trả lại quyền điều khiển cho Android trong một luồng liền mạch.
+- **Hành vi:** Khi đang điều khiển Android, bấm `F8` để mở ô soạn trên laptop. `Enter` dán văn bản vào ô nhập đang mở trên điện thoại; `Shift+Enter` chèn dòng mới. Tùy chọn gửi bằng Enter mặc định tắt. Khi bật, VietDesk dán văn bản rồi phát phím Enter tới Android. Ứng dụng chat quyết định Enter sẽ gửi tin hay xuống dòng, vì vậy bật tùy chọn này khi ứng dụng đã đặt Enter để gửi.
 
 ---
 

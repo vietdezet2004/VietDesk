@@ -63,7 +63,7 @@ Nếu VietDesk chưa tìm được máy, bật lại **Gỡ lỗi không dây** 
 | Tác vụ | Trong VietDesk |
 | --- | --- |
 | Chia sẻ chuột, phím và văn bản | Bản đồ vị trí điện thoại, vạch chuyển chuột, HUD, khóa chuột ở laptop và clipboard hai chiều. |
-| Nhập tiếng Việt | Mở **Gõ tiếng Việt** bằng **F8**, soạn với bộ gõ laptop rồi dùng **Gửi và dán**. |
+| Nhập tiếng Việt | Mở **Gõ tiếng Việt** bằng **F8**, soạn bằng bộ gõ laptop rồi nhấn Enter để dán. Có thể bật **Dán xong, nhấn Enter trên điện thoại để gửi** cho từng lần soạn. |
 | Gửi tệp và ảnh | **Chuyển tệp** mở kệ trao đổi hai chiều. Có thể gửi liên kết hoặc tệp, đẩy ảnh clipboard, lấy ảnh mới nhất và lấy tệp tải xuống. |
 | Xem màn hình và phương tiện | Mở **Xem và điều khiển** để bấm, kéo, cuộn và gõ trực tiếp trong cửa sổ Android. Có thể chụp hoặc quay màn hình, mở riêng ứng dụng, nghe âm thanh và dùng camera trên thiết bị hỗ trợ. |
 | Điều khiển laptop từ Android | **Điều khiển laptop** mở Phụ kiện Web với bàn rê đa điểm, phím trình chiếu, bút laser và gửi ảnh. |

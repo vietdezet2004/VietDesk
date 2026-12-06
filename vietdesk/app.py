@@ -2078,7 +2078,15 @@ class App:
                   wraplength=390).pack(anchor="w")
         text = tk.Text(panel, height=4, width=45, wrap="word")
         text.pack(fill="both", expand=True, pady=8)
-        note = tk.StringVar(value="Enter để gửi · Shift+Enter xuống dòng · Esc để đóng.")
+        enter_sends = tk.BooleanVar(value=False)
+        action_label = tk.StringVar(value="Dán văn bản")
+
+        def update_action_label():
+            action_label.set("Dán và nhấn Enter" if enter_sends.get() else "Dán văn bản")
+
+        ttk.Checkbutton(panel, text="Dán xong, nhấn Enter trên điện thoại để gửi",
+                        variable=enter_sends, command=update_action_label).pack(anchor="w")
+        note = tk.StringVar(value="Chỉ bật nếu ứng dụng chat đặt Enter là Gửi. Shift+Enter xuống dòng · Esc đóng.")
         ttk.Label(panel, textvariable=note, wraplength=390).pack(anchor="w")
 
         def close():
@@ -2095,7 +2103,11 @@ class App:
                 note.set("Clipboard đang tạm dừng.")
                 return
             try:
-                session.paste_text(text.get("1.0", "end-1c"))
+                content = text.get("1.0", "end-1c")
+                if not content.strip():
+                    note.set("Nhập nội dung trước khi dán hoặc gửi.")
+                    return
+                session.paste_text(content, enter_after_paste=enter_sends.get())
             except RuntimeError as error:
                 note.set(str(error))
                 return
@@ -2103,16 +2115,18 @@ class App:
                 note.set("Hãy nhập văn bản nằm trong giới hạn clipboard của phiên.")
                 return
             close()
-            self.status.set("Đã gửi văn bản và thao tác dán sang Android.")
+            self.status.set("Đã chuyển văn bản và thao tác dán sang Android.")
 
         def enter(event):
             if event.state & 1:
-                return None
+                text.insert("insert", "\n")
+                return "break"
             send()
             return "break"
 
-        ttk.Button(panel, text="Gửi và dán", command=send).pack(anchor="e", pady=(7, 0))
+        ttk.Button(panel, textvariable=action_label, command=send).pack(anchor="e", pady=(7, 0))
         text.bind("<Return>", enter)
+        text.bind("<KP_Enter>", enter)
         dialog.bind("<Escape>", lambda _: close())
         dialog.protocol("WM_DELETE_WINDOW", close)
         dialog.update_idletasks()

@@ -335,13 +335,15 @@ class Session:
             seq = self._record_outbound_clip_locked(text, quiet=quiet)
             self.post("clipboard_write", wire.clipboard_set(text, seq), self.clipboard_revision)
 
-    def paste_text(self, text):
+    def paste_text(self, text, enter_after_paste=False):
         with self.clip_lock:
             if self.clipboard_paused:
                 raise RuntimeError("Clipboard chung đang tạm dừng.")
             seq = self._record_outbound_clip_locked(text)
             frames = wire.clipboard_set(text, seq)
             frames += wire.keyboard({224, 25}) + wire.keyboard(set())
+            if enter_after_paste:
+                frames += wire.keyboard({40}) + wire.keyboard(set())
             self.post("clipboard_write", frames, self.clipboard_revision)
 
     def _mark_closed(self):
