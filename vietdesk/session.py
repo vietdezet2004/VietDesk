@@ -12,11 +12,63 @@ from . import protocol as wire
 
 
 VERSION = "5.0.1"
+SEND_TIMEOUT = 2.5
+ECHO_WINDOW = 3.5
+
+
+class _SocketReader:
+    """Buffered socket reader that tolerates read timeouts while checking process health."""
+
+    def __init__(self, sock, closed, process=None):
+        self.sock = sock
+        self.closed = closed
+        self.process = process
+        self.buffer = bytearray()
+
+    def read(self, length):
+        while len(self.buffer) < length:
+            if self.closed.is_set():
+                raise EOFError("Phiên điều khiển đã đóng.")
+            if self.process is not None and self.process.poll() is not None:
+                raise EOFError("Tiến trình scrcpy trên Android đã kết thúc.")
+            try:
+                chunk = self.sock.recv(max(4096, length - len(self.buffer)))
+            except TimeoutError:
+                continue
+            if not chunk:
+                raise EOFError("Kênh điều khiển Android đã ngắt.")
+            self.buffer.extend(chunk)
+        result = bytes(self.buffer[:length])
+        del self.buffer[:length]
+        return result
+
+    def close(self):
+        self.buffer.clear()
+
+
+def _enable_keepalive(sock):
+    with suppress(OSError, AttributeError, ValueError):
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+        if hasattr(sock, "ioctl") and hasattr(socket, "SIO_KEEPALIVE_VALS"):
+            sock.ioctl(socket.SIO_KEEPALIVE_VALS, (1, 3000, 1000))
+        else:
+            if hasattr(socket, "TCP_KEEPIDLE"):
+                sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPIDLE, 3)
+            if hasattr(socket, "TCP_KEEPINTVL"):
+                sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPINTVL, 1)
+            if hasattr(socket, "TCP_KEEPCNT"):
+                sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_KEEPCNT, 3)
+
+
+def _norm_clip(text):
+    return text.replace("\r\n", "\n").replace("\r", "\n")
 
 
 class Session:
-    def __init__(self, adb, serial, server, notify):
+    def __init__(self, adb, serial, server, notify, clipboard_autosync=False):
         self.adb, self.serial, self.server, self.notify = adb, serial, server, notify
+        self.clipboard_autosync = bool(clipboard_autosync)
+        self.clipboard_paused = False
         self.port = None
         self.process = None
         self.socket = None
@@ -27,6 +79,8 @@ class Session:
         self.clip_lock = threading.Lock()
         self.clip_request = None
         self.sequence = 0
+        self._sent_echoes = deque(maxlen=8)
+        self._quiet_sequences = set()
         self.keys = set()
         self.buttons = 0
 
@@ -35,13 +89,14 @@ class Session:
         ident = f"{secrets.randbits(31):08x}"
         path = "/data/local/tmp/vietdesk-" + ident + ".jar"
         self.remote_path = path
+        autosync_arg = "clipboard_autosync=" + ("true" if self.clipboard_autosync else "false")
         try:
             self.adb.run("push", str(self.server), path, serial=self.serial, timeout=20)
             self.port = int(self.adb.run("forward", "tcp:0", "localabstract:scrcpy_" + ident, serial=self.serial))
             self.process = subprocess.Popen(
                 self.adb.command("shell", "CLASSPATH=" + path, "app_process", "/", "com.genymobile.scrcpy.Server",
                                  VERSION, "scid=" + ident, "tunnel_forward=true", "video=false", "audio=false",
-                                 "control=true", "send_dummy_byte=true", "send_device_meta=false", "clipboard_autosync=false",
+                                 "control=true", "send_dummy_byte=true", "send_device_meta=false", autosync_arg,
                                  "power_on=false", "cleanup=true", "log_level=error", serial=self.serial),
                 env=self.adb.env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                 creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
@@ -59,18 +114,29 @@ class Session:
                     self.socket = None
                 time.sleep(0.08)
             if not self.socket:
-                raise RuntimeError("Không mở được kênh scrcpy. Kiểm tra Android và phiên bản máy chủ.")
-            self.socket.settimeout(None)
+                raise RuntimeError(
+                    "Không mở được kênh điều khiển scrcpy. Trên Redmi/HyperOS, hãy kiểm tra đã mở khóa màn hình "
+                    "và bật cả 'Gỡ lỗi không dây' lẫn 'Gỡ lỗi USB (Cài đặt bảo mật)' trong Tùy chọn nhà phát triển."
+                )
+            self.socket.settimeout(SEND_TIMEOUT)
             self.socket.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+            _enable_keepalive(self.socket)
             self.socket.sendall(wire.create(wire.KEYBOARD, wire.KEYBOARD_DESCRIPTOR)
                                 + wire.create(wire.MOUSE, wire.MOUSE_DESCRIPTOR)
                                 + wire.create(wire.NAVIGATION, wire.NAVIGATION_DESCRIPTOR))
-            self.stream = self.socket.makefile("rb")
+            self.stream = _SocketReader(self.socket, self.closed, self.process)
             threading.Thread(target=self._send, daemon=True, name="vietdesk-input").start()
             threading.Thread(target=self._listen, daemon=True, name="vietdesk-device").start()
         except Exception:
             self.close()
             raise
+
+    def set_clipboard_paused(self, paused):
+        with self.clip_lock:
+            self.clipboard_paused = bool(paused)
+            if self.clipboard_paused:
+                self.clip_request = None
+                self._sent_echoes.clear()
 
     def post(self, operation, *args):
         with self.condition:
@@ -130,34 +196,82 @@ class Session:
                     if self.closed.is_set():
                         return
                     event = self.events.popleft()
-                self.socket.sendall(self._encode(event))
+                payload = self._encode(event)
+                if payload:
+                    self.socket.sendall(payload)
         except (OSError, ValueError):
             self._handle_loss()
+
+    def _consume_echo(self, text, now):
+        norm = _norm_clip(text)
+        fresh = deque(maxlen=8)
+        matched = False
+        for item_norm, deadline in self._sent_echoes:
+            if deadline < now:
+                continue
+            if not matched and item_norm == norm:
+                matched = True
+                continue
+            fresh.append((item_norm, deadline))
+        self._sent_echoes = fresh
+        return matched
 
     def _listen(self):
         try:
             while not self.closed.is_set():
                 kind, payload = wire.device_message(self.stream)
                 if kind == 0:
+                    deliver_mode = None
+                    now = time.monotonic()
                     with self.clip_lock:
                         request = self.clip_request
-                        self.clip_request = None
-                    if request == "read":
-                        self.notify("clipboard", payload)
-                elif kind == 1 and payload == self.sequence:
-                    self.notify("status", "Đã gửi yêu cầu cập nhật clipboard sang Android.")
+                        if request == "read":
+                            self.clip_request = None
+                            deliver_mode = "clipboard"
+                        elif self.clipboard_autosync and not self.clipboard_paused and payload:
+                            if not self._consume_echo(payload, now):
+                                deliver_mode = "clipboard_auto"
+                    if deliver_mode and self.notify:
+                        self.notify(deliver_mode, payload)
+                elif kind == 1:
+                    quiet = False
+                    with self.clip_lock:
+                        if payload in self._quiet_sequences:
+                            self._quiet_sequences.discard(payload)
+                            quiet = True
+                        is_latest = payload == self.sequence
+                    if quiet:
+                        if self.notify:
+                            self.notify("clipboard_ack", payload)
+                    elif is_latest and self.notify:
+                        self.notify("status", "Đã gửi yêu cầu cập nhật clipboard sang Android.")
         except (OSError, EOFError, ValueError):
             self._handle_loss()
         finally:
-            self.stream.close()
+            if self.stream:
+                self.stream.close()
 
     def _handle_loss(self):
         if not self.closed.is_set():
-            self.notify("lost", "Mất kết nối Android. Đã trả điều khiển về laptop.")
+            if self.notify:
+                self.notify("lost", "Mất kết nối Android. Đã trả điều khiển về laptop.")
             self.close()
+
+    def _record_outbound_clip(self, text, quiet=False):
+        with self.clip_lock:
+            self.sequence += 1
+            seq = self.sequence
+            self._sent_echoes.append((_norm_clip(text), time.monotonic() + ECHO_WINDOW))
+            if quiet:
+                self._quiet_sequences.add(seq)
+                if len(self._quiet_sequences) > 32:
+                    self._quiet_sequences.clear()
+            return seq
 
     def clipboard_get(self):
         with self.clip_lock:
+            if self.clipboard_paused:
+                raise RuntimeError("Clipboard chung đang tạm dừng.")
             if self.clip_request is not None:
                 raise RuntimeError("Đang chờ clipboard của điện thoại.")
             self.clip_request = "read"
@@ -171,13 +285,16 @@ class Session:
                 return True
         return False
 
-    def clipboard_set(self, text):
-        self.sequence += 1
-        self.post("raw", wire.clipboard_set(text, self.sequence))
+    def clipboard_set(self, text, quiet=False):
+        with self.clip_lock:
+            if self.clipboard_paused:
+                return
+        seq = self._record_outbound_clip(text, quiet=quiet)
+        self.post("raw", wire.clipboard_set(text, seq))
 
     def paste_text(self, text):
-        self.sequence += 1
-        frames = wire.clipboard_set(text, self.sequence)
+        seq = self._record_outbound_clip(text, quiet=False)
+        frames = wire.clipboard_set(text, seq)
         frames += wire.keyboard({224, 25}) + wire.keyboard(set())
         self.post("raw", frames)
 

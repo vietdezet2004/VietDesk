@@ -5,7 +5,7 @@ from ctypes import wintypes as w
 import tkinter as tk
 
 from .gestures import PORTAL_SPAN
-from .win_input import monitor_area, u
+from .win_input import list_monitors, monitor_area, resolve_portal_monitor, u
 
 
 u.GetAncestor.argtypes = (w.HWND, w.UINT)
@@ -20,7 +20,15 @@ u.GetPhysicalCursorPos.argtypes = (c.POINTER(w.POINT),)
 
 
 class WindowsHud:
-    COLORS = {"ready": "#40b28c", "android": "#5188f4", "lost": "#ec594f"}
+    COLORS = {
+        "ready": "#22c55e",
+        "android": "#3b82f6",
+        "locked": "#f59e0b",
+        "paused": "#94a3b8",
+        "test": "#14b8a6",
+        "test_hit": "#eab308",
+        "lost": "#ef4444",
+    }
 
     def __init__(self, root):
         self.root = root
@@ -50,33 +58,41 @@ class WindowsHud:
             window.deiconify()
         u.SetWindowPos(hwnd, w.HWND(-1), x, y, width, height, 0x0010 | 0x0040)
 
-    def show(self, state, side, top, message=""):
+    def show(self, state, side, top, message="", monitor_device=""):
         previous = u.SetThreadDpiAwarenessContext(c.c_void_p(-4))
         try:
-            point = w.POINT()
-            if not u.GetPhysicalCursorPos(c.byref(point)):
-                return
-            desktop_left = u.GetSystemMetrics(76)
-            edge = desktop_left if side == "left" else desktop_left + u.GetSystemMetrics(78) - 1
-            area = monitor_area(edge, point.y)
-            if area is None:
-                return
-            height = area.bottom - area.top
-            color = self.COLORS[state]
-            self.bar.configure(background=color)
-            x = area.left if side == "left" else area.right - 3
-            self._native_show(self.bar, x, area.top + round(height * top), 3, round(height * PORTAL_SPAN))
+            chosen, status = resolve_portal_monitor(list_monitors(), monitor_device, side)
+            if chosen is not None:
+                left, m_top, right, bottom = chosen.left, chosen.top, chosen.right, chosen.bottom
+            else:
+                if status == "missing":
+                    self._native_hide(self.bar)
+                point = w.POINT()
+                if not u.GetPhysicalCursorPos(c.byref(point)):
+                    return
+                area = monitor_area(point.x, point.y)
+                if area is None:
+                    return
+                left, m_top, right, bottom = area.left, area.top, area.right, area.bottom
+
+            height = bottom - m_top
+            color = self.COLORS.get(state, "#40b28c")
+            if status != "missing":
+                self.bar.configure(background=color)
+                bar_w = 5 if state in ("test", "test_hit") else 3
+                x = left if side == "left" else right - bar_w
+                self._native_show(self.bar, x, m_top + round(height * top), bar_w, round(height * PORTAL_SPAN))
             if self.hide_timer:
                 self.root.after_cancel(self.hide_timer)
                 self.hide_timer = None
             if message:
                 self.label.configure(text=message, highlightthickness=1, highlightbackground=color)
                 self.pill.update_idletasks()
-                width = min(self.label.winfo_reqwidth(), area.right - area.left - 16)
-                self._native_show(self.pill, area.left + (area.right - area.left - width) // 2,
-                                  area.bottom - 86, width, self.label.winfo_reqheight())
-            if state != "android":
-                self.hide_timer = self.root.after(1500, self.close if state == "lost" else self._hide_pill)
+                width = min(self.label.winfo_reqwidth(), right - left - 16)
+                self._native_show(self.pill, left + (right - left - width) // 2,
+                                  bottom - 86, width, self.label.winfo_reqheight())
+            if state not in ("android", "test"):
+                self.hide_timer = self.root.after(1600, self.close if state == "lost" else self._hide_pill)
         finally:
             if previous:
                 u.SetThreadDpiAwarenessContext(previous)

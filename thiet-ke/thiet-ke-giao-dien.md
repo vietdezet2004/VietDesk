@@ -1,8 +1,8 @@
 # Thiết kế Giao diện và Trải nghiệm Người dùng VietDesk
 
-**Tài liệu đi kèm** · [Thiết kế hệ thống VietDesk](thiet-ke-he-thong.md) · [Bản mẫu giao diện tương tác (HTML)](giao-dien-mau.html)
+**Tài liệu đi kèm** · [Thiết kế giai đoạn Windows](thiet-ke-windows.md) · [Thiết kế hệ thống VietDesk](thiet-ke-he-thong.md) · [Bản mẫu giao diện tương tác (HTML)](giao-dien-mau.html)
 
-**Mục tiêu** · Định hình hệ thống giao diện riêng cho VietDesk trên Windows, Ubuntu và trình duyệt di động nội bộ: gọn nhẹ, hiện rõ trạng thái chiếm giữ chuột/phím, tối ưu cho việc gõ tiếng Việt và thao tác liên thiết bị hàng ngày mà không làm phình ứng dụng.
+**Mục tiêu** · Định hình hệ thống giao diện riêng cho VietDesk trên Windows, Ubuntu và trình duyệt di động nội bộ: gọn nhẹ, hiện rõ 3 nấc trạng thái (**Đã ghép · Đã kết nối · Đang điều khiển**) kèm chỉ dẫn bước còn thiếu, đặt **Clipboard chung hai chiều** (có công tắc tạm dừng OTP/mật khẩu) làm tính năng trung tâm, nhớ màn hình/mép đặt máy cho từng điện thoại, hỗ trợ **Khóa chuột ở laptop** và **Thử cổng mép tại chỗ**.
 
 ---
 

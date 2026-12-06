@@ -12,8 +12,12 @@ from .gestures import Portal, Shake, inside_portal
 class X11Input:
     SHORTCUTS = {65: "compose", 66: "send_clipboard", 67: "get_clipboard", 69: "return"}
 
-    def __init__(self, session, side, notify, portal_start=0.30, portal_delay=0.16):
+    def __init__(self, session, side, notify, portal_start=0.30, portal_delay=0.16,
+                 monitor_device="", locked=False, test_mode=False):
         self.session, self.side, self.notify = session, side, notify
+        self.monitor_device = monitor_device
+        self.locked = bool(locked)
+        self.test_mode = bool(test_mode)
         self.active = False
         self.halt = threading.Event()
         self.toggle = threading.Event()
@@ -31,6 +35,28 @@ class X11Input:
 
     def switch(self):
         self.toggle.set()
+
+    def set_session(self, session):
+        self.session = session
+
+    def configure(self, side, portal_start, portal_delay, monitor_device=""):
+        self.side = side
+        self.portal.start = portal_start
+        self.portal.delay = portal_delay
+        self.monitor_device = monitor_device
+        self.portal.since = None
+
+    def set_locked(self, locked):
+        self.locked = bool(locked)
+        self.portal.since = None
+        if self.locked and self.active:
+            self.toggle.set()
+
+    def set_test_mode(self, enabled):
+        self.test_mode = bool(enabled)
+        self.portal.since = None
+        if self.test_mode and self.active:
+            self.toggle.set()
 
     def _enter(self, pointer):
         if pointer.mask & (X.ShiftMask | X.ControlMask | X.Mod1Mask | X.Mod4Mask |
@@ -107,8 +133,14 @@ class X11Input:
                     outward = self.last_x is not None and (x < self.last_x if self.side == "left" else x > self.last_x)
                     self.last_x = x
                     now = time.monotonic()
-                    eligible = not self.block_portal.is_set() and now >= self.rearm_at and at_edge and inside_portal(
-                        point.root_y, 0, self.geometry.height, self.portal.start)
+                    eligible = (
+                        not self.locked
+                        and not self.test_mode
+                        and not self.block_portal.is_set()
+                        and now >= self.rearm_at
+                        and at_edge
+                        and inside_portal(point.root_y, 0, self.geometry.height, self.portal.start)
+                    )
                     if (switch or self.portal.update(eligible, outward, now)) and point.same_screen:
                         self._enter(point)
                     self.halt.wait(0.02)
