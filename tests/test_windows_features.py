@@ -59,6 +59,7 @@ class SettingsProfileTests(unittest.TestCase):
         profile = settings.get_profile(legacy)
         self.assertEqual(profile["model"], "Redmi Note")
         self.assertEqual(profile["side"], "right")
+        self.assertEqual(profile["portal_top"], 70)
         self.assertTrue(profile["shared_clipboard"])
 
 

@@ -1,0 +1,731 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>VietDesk | Bản mẫu tương tác</title>
+<style>
+  :root {
+    color-scheme: light;
+    --bg: #f2f5f9; --surface: #fff; --ink: #16243b; --muted: #556781;
+    --line: #dfe7f1; --soft: #f5f8fc; --accent: #174fc9; --accent-hover: #123fb2;
+    --tint: #eaf1ff; --ok: #08704e; --ok-bg: #e5f7ef; --warn: #8a4b06;
+    --board: #eaf1fa; --dot: #c2d2e7; --shadow: 0 3px 12px #1b355109;
+  }
+  html[data-theme="dark"] {
+    color-scheme: dark;
+    --bg: #101827; --surface: #172235; --ink: #edf3ff; --muted: #acbbd0;
+    --line: #30405a; --soft: #1c2a40; --accent: #83acff; --accent-hover: #a6c3ff;
+    --tint: #233858; --ok: #83dfb8; --ok-bg: #193b36; --warn: #ffd088;
+    --board: #1e304a; --dot: #426083; --shadow: 0 3px 12px #0002;
+  }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.5 "Segoe UI", system-ui, sans-serif; }
+  button, input, textarea, select { font: inherit; }
+  button { cursor: pointer; color: inherit; }
+  button:disabled { opacity: .52; cursor: default; }
+  :focus-visible { outline: 3px solid #4785ff; outline-offset: 3px; }
+  p, h1, h2, h3 { margin: 0; }
+  h1 { font-size: clamp(27px, 3.5vw, 37px); letter-spacing: -.045em; line-height: 1.13; }
+  h2 { font-size: 17px; line-height: 1.25; letter-spacing: -.02em; }
+  h3 { font-size: 14px; }
+  small, .muted { color: var(--muted); }
+  small { font-size: 12px; }
+  .icon { width: 19px; height: 19px; flex: none; vertical-align: middle; }
+  .shell { width: min(1272px, 100%); min-height: 100vh; margin: auto; display: grid; grid-template-columns: 222px minmax(0, 1fr); }
+  .rail { background: var(--surface); border-inline: 1px solid var(--line); padding: 26px 16px 20px; display: flex; flex-direction: column; gap: 28px; position: sticky; top: 0; height: 100vh; }
+  .brand { display: flex; gap: 10px; align-items: center; padding-inline: 7px; }
+  .logo { display: grid; place-items: center; width: 38px; height: 38px; border-radius: 11px; background: #174fc9; color: white; }
+  .logo .icon { width: 23px; height: 23px; }
+  .brand strong { display: block; font-size: 19px; letter-spacing: -.035em; line-height: 1.2; }
+  .nav { display: grid; gap: 5px; }
+  .nav button, .rail-foot button { border: 0; background: transparent; border-radius: 9px; text-align: start; display: flex; align-items: center; gap: 10px; padding: 10px 11px; font-weight: 600; color: var(--muted); }
+  .nav button:hover, .rail-foot button:hover { background: var(--soft); color: var(--ink); }
+  .nav button[aria-current="page"] { background: var(--tint); color: var(--accent); }
+  .rail-foot { margin-top: auto; display: grid; gap: 10px; }
+  .rail-foot small { border-top: 1px solid var(--line); padding: 13px 8px 0; }
+  main { min-width: 0; padding: 24px 30px 28px; }
+  .top { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 15px; border-bottom: 1px solid var(--line); }
+  .top > span { font-weight: 600; color: var(--muted); }
+  .intro { display: flex; justify-content: space-between; align-items: end; gap: 14px; margin: 25px 0 21px; }
+  .intro p { color: var(--muted); margin-top: 7px; }
+  .button { display: inline-flex; justify-content: center; align-items: center; gap: 7px; min-height: 41px; border: 1px solid var(--line); background: var(--surface); padding: 7px 12px; border-radius: 8px; font-weight: 650; max-width: 100%; }
+  .button:not(:disabled):hover { background: var(--soft); border-color: var(--muted); }
+  .button.primary { background: #174fc9; border-color: #174fc9; color: #fff; }
+  .button.primary:not(:disabled):hover { background: #123fb2; border-color: #123fb2; }
+  .button.icon-only { padding: 7px; }
+  .panel { background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow); border-radius: 14px; min-width: 0; }
+  .pad { padding: 16px; }
+  .grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(255px, 31%); gap: 15px; align-items: start; }
+  .stack { display: grid; gap: 15px; }
+  .row { display: flex; align-items: center; gap: 9px; }
+  .between { justify-content: space-between; }
+  .wrap { flex-wrap: wrap; }
+  .fill { flex: 1; min-width: 0; }
+  .symbol { width: 37px; height: 37px; border-radius: 9px; background: var(--tint); color: var(--accent); display: grid; place-items: center; flex: none; }
+  .badge { display: inline-flex; align-items: center; gap: 6px; padding: 4px 9px; border-radius: 20px; background: var(--soft); color: var(--muted); font-size: 12px; font-weight: 650; white-space: nowrap; }
+  .badge.live { color: var(--ok); background: var(--ok-bg); }
+  .badge .dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+  .map-header { padding: 15px 16px 13px; }
+  .seg { display: inline-flex; gap: 2px; background: var(--soft); border: 1px solid var(--line); border-radius: 8px; padding: 3px; }
+  .seg button { border: 0; background: transparent; min-height: 35px; padding: 5px 10px; border-radius: 5px; font-size: 13px; font-weight: 650; color: var(--muted); }
+  .seg button[aria-pressed="true"] { background: var(--surface); color: var(--accent); box-shadow: 0 1px 4px #132c5018; }
+  .board { position: relative; display: grid; place-items: center; height: 252px; overflow: hidden; background: radial-gradient(ellipse at center, #a9c9ff42, transparent 62%), radial-gradient(var(--dot) 1px, transparent 1px) 0 0 / 16px 16px, var(--board); border-block: 1px solid var(--line); }
+  .board-top, .board-bottom { position: absolute; inset-inline: 13px; display: flex; justify-content: space-between; pointer-events: none; gap: 6px; }
+  .board-top { top: 10px; justify-content: flex-end; }
+  .board-bottom { bottom: 10px; justify-content: center; }
+  .board .badge { background: var(--surface); border: 1px solid var(--line); }
+  .devices { --edge-top: 36%; position: relative; width: clamp(125px, 46%, 272px); height: 129px; margin-inline: 2px; }
+  .display { position: relative; height: 100%; border: 4px solid #243754; border-radius: 10px; background: linear-gradient(143deg, #1a3055, #1b416d 60%, #285794); box-shadow: 0 9px 18px #183c6734; display: grid; place-content: center; justify-items: center; gap: 3px; color: #f4f8ff; }
+  .display::before { content: ""; position: absolute; top: 7px; left: calc(50% - 2px); background: #7e9abc; width: 4px; height: 4px; border-radius: 50%; }
+  .display::after { content: ""; position: absolute; bottom: -10px; left: -5%; width: 110%; height: 6px; background: #506889; border-radius: 2px 2px 8px 8px; box-shadow: 0 2px 2px #132d4e31; }
+  .display .icon { width: 25px; height: 25px; color: #a9caff; }
+  .display small { color: #c5d7ed; }
+  .edge { position: absolute; right: -5px; top: var(--edge-top); height: 32%; width: 9px; border: 0; background: #5288fa; border-radius: 4px; box-shadow: 0 0 13px #498cff; z-index: 1; }
+  .edge::after { content: ""; position: absolute; inset: 0 -8px; }
+  .edge:disabled { background: #90a0b8; box-shadow: none; }
+  .devices[data-side="left"] .edge { right: auto; left: -5px; }
+  .cable { position: absolute; right: -26px; top: calc(var(--edge-top) + 16%); width: 24px; border-top: 2px dashed #5685d0; }
+  .devices[data-side="left"] .cable { right: auto; left: -26px; }
+  .phone { position: absolute; left: calc(100% + 26px); top: calc(var(--edge-top) + 16%); transform: translateY(-50%); width: 57px; height: 98px; border: 3px solid #243754; border-radius: 11px; background: linear-gradient(160deg, #1c406c, #2c5a9c); color: #f4f8ff; display: grid; place-content: center; gap: 5px; justify-items: center; box-shadow: 0 7px 16px #1e427e40; cursor: ns-resize; touch-action: none; user-select: none; }
+  .phone::before { content: ""; position: absolute; top: 5px; left: 38%; width: 24%; height: 3px; border-radius: 4px; background: #7d9cc0; }
+  .phone .icon { width: 20px; height: 20px; color: #bcd7ff; }
+  .phone span { font-size: 9px; font-weight: 700; }
+  .devices[data-side="left"] .phone { left: auto; right: calc(100% + 26px); }
+  .map-action { padding: 14px 16px; display: flex; align-items: center; justify-content: space-between; gap: 8px 14px; flex-wrap: wrap; }
+  .map-action > div { flex: 1 1 205px; }
+  .map-action small, .guide small { display: block; margin-top: 3px; }
+  .map-action .button { text-align: center; }
+  .guide { border-top: 1px solid var(--line); }
+  .guide summary { cursor: pointer; font-weight: 650; color: var(--accent); padding: 10px 16px; }
+  .guide summary:hover { background: var(--soft); }
+  .map-controls { padding: 0 16px 14px; display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 9px 17px; }
+  .map-controls .hint { grid-column: 1 / -1; }
+  .position { display: grid; gap: 6px; }
+  .position input { width: 100%; margin: 0; accent-color: var(--accent); }
+  .line { border-top: 1px solid var(--line); }
+  .tools { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 11px; }
+  .tool { min-width: 0; min-height: 72px; border: 1px solid var(--line); background: var(--soft); border-radius: 9px; text-align: start; display: grid; gap: 2px; align-content: start; padding: 9px; }
+  .tool:not(:disabled):hover { border-color: var(--accent); }
+  .tool .icon { color: var(--accent); width: 17px; height: 17px; }
+  .tool strong { font-size: 13px; }
+  .tool small { font-size: 12px; }
+  .device-head { margin-bottom: 12px; }
+  .device-name { font-size: 15px; font-weight: 700; }
+  .telemetry { margin: 9px 0; background: var(--soft); border-radius: 8px; padding: 7px 9px; color: var(--muted); }
+  .telemetry .icon { width: 16px; height: 16px; color: var(--ok); }
+  .clipboard-actions { margin-top: 10px; }
+  .steps { list-style: none; padding: 0; margin: 10px 0; display: grid; gap: 5px; }
+  .steps li { color: var(--muted); font-size: 12px; }
+  .steps li.done, .steps li.current { color: var(--ok); }
+  .steps .icon { width: 15px; height: 15px; }
+  .toggle { min-height: 44px; display: flex; align-items: center; justify-content: space-between; gap: 10px; cursor: pointer; }
+  .toggle input { appearance: none; margin: 0; width: 34px; height: 19px; border-radius: 20px; border: 1px solid var(--line); background: #75849a; position: relative; cursor: pointer; flex: none; }
+  .toggle input:checked { background: #174fc9; }
+  .toggle input:disabled { opacity: .52; cursor: default; }
+  .toggle input::after { content: ""; position: absolute; inset: 2px auto auto 2px; width: 13px; height: 13px; border-radius: 50%; background: #fff; }
+  .toggle input:checked::after { left: 17px; }
+  .footer { display: flex; align-items: center; gap: 8px 16px; flex-wrap: wrap; margin-top: 15px; color: var(--muted); font-size: 12px; }
+  kbd { background: var(--soft); border: 1px solid var(--line); border-bottom-width: 2px; padding: 1px 5px; border-radius: 4px; color: var(--ink); font-family: inherit; font-size: 11px; font-weight: 600; line-height: 1.4; }
+  dialog { width: min(460px, calc(100% - 24px)); max-height: calc(100% - 24px); overflow: auto; border: 1px solid var(--line); border-radius: 16px; padding: 0; box-shadow: 0 26px 85px #10213f55; background: var(--surface); color: var(--ink); }
+  dialog::backdrop { background: #111e37a0; }
+  .dialog-head { padding: 15px 17px; border-bottom: 1px solid var(--line); }
+  .dialog-body { padding: 16px 17px; display: grid; gap: 12px; }
+  .dialog-body form, .form-stack { display: grid; gap: 10px; }
+  .pair-instructions { margin: 0; padding-inline-start: 22px; display: grid; gap: 6px; }
+  .preview-note { background: var(--soft); border-radius: 8px; padding: 8px 10px; }
+  .field { display: grid; gap: 4px; font-weight: 600; }
+  input:not([type=checkbox], [type=range]), textarea, select { min-width: 0; width: 100%; background: var(--soft); color: var(--ink); border: 1px solid var(--line); border-radius: 7px; padding: 8px; }
+  textarea { resize: vertical; }
+  .qr { justify-self: center; display: grid; grid-template-columns: repeat(17, 5px); gap: 1px; background: white; padding: 9px; border-radius: 6px; }
+  .qr i { height: 5px; background: #1c2d47; }
+  .qr i.blank { background: white; }
+  .drop { border: 2px dashed var(--line); background: var(--soft); padding: 12px; border-radius: 9px; }
+  .drop.over { border-color: var(--accent); }
+  .remote { border: 1px solid var(--line); border-radius: 12px; background: var(--soft); padding: 12px; display: grid; gap: 8px; }
+  .trackpad { min-height: 90px; border: 1px dashed var(--muted); border-radius: 8px; display: grid; place-items: center; touch-action: none; }
+  .screen-demo { margin: auto; width: min(200px, 100%); min-height: 240px; border: 5px solid #263750; border-radius: 20px; background: linear-gradient(145deg, #152c57, #2963a3); color: white; display: grid; place-content: center; text-align: center; gap: 12px; }
+  .toast { position: fixed; bottom: 16px; right: 16px; z-index: 2; max-width: min(380px, calc(100% - 32px)); padding: 10px 14px; border-radius: 9px; background: #17314f; color: white; box-shadow: 0 8px 30px #17314f55; }
+  .shortcut-list { display: grid; grid-template-columns: 1fr auto; gap: 9px; margin: 0; }
+  .shortcut-list dd { margin: 0; }
+  @media (max-width: 1030px) { .shell { grid-template-columns: 180px minmax(0, 1fr); } main { padding-inline: 21px; } }
+  @media (max-width: 810px) {
+    .shell { display: block; }
+    .rail { position: static; height: auto; padding: 12px 16px; flex-direction: row; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; border-inline: 0; border-bottom: 1px solid var(--line); }
+    .nav { display: flex; flex-wrap: wrap; }
+    .nav button { padding: 9px 8px; min-height: 42px; }
+    .rail-foot { display: none; }
+    main { padding: 13px 15px 23px; }
+  }
+  .grid[data-view="tools"], .grid[data-view="settings"] { grid-template-columns: minmax(0, 1fr); }
+  .grid[data-view="device"] { grid-template-columns: minmax(0, 540px); }
+  .grid[data-view="tools"] .tools { grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr)); }
+  @media (max-width: 625px) {
+    .grid { grid-template-columns: 1fr; }
+    .intro { align-items: start; flex-direction: column; margin-top: 18px; }
+    .top { padding-bottom: 9px; }
+    .board { height: 220px; }
+    .map-controls { grid-template-columns: 1fr; }
+    .map-controls .hint { grid-column: auto; }
+    .map-action .button { flex: 1 1 100%; min-height: 44px; }
+  }
+  @media (max-width: 370px) {
+    .tools { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .phone { width: 46px; }
+  }
+</style>
+</head>
+<body>
+<div class="shell">
+  <aside class="rail">
+    <div class="brand"><span class="logo" data-icon="devices"></span><div><strong>VietDesk</strong><small>Kết nối Windows và Android</small></div></div>
+    <nav class="nav" aria-label="Điều hướng">
+      <button type="button" aria-current="page" data-nav="desk"><span data-icon="monitor"></span>Bàn làm việc</button>
+      <button type="button" data-nav="device"><span data-icon="phone"></span>Thiết bị</button>
+      <button type="button" data-nav="tools"><span data-icon="grid"></span>Công cụ</button>
+      <button type="button" data-nav="settings"><span data-icon="settings"></span>Cài đặt</button>
+    </nav>
+    <div class="rail-foot">
+      <button type="button" data-dialog="shortcuts"><span data-icon="keyboard"></span>Phím tắt</button>
+      <small>Bản mẫu tương tác HTML</small>
+    </div>
+  </aside>
+  <main>
+    <header class="top">
+      <span>Bản dùng thử</span>
+      <div class="row">
+        <span class="badge live" id="network"><span class="dot"></span><span>Wi‑Fi nội bộ</span></span>
+        <button class="button icon-only" id="theme" type="button" aria-label="Đổi giao diện sáng hoặc tối" aria-pressed="false"><span data-icon="moon"></span></button>
+      </div>
+    </header>
+    <section class="intro" aria-labelledby="page-title">
+      <div><h1 id="page-title">Bàn làm việc</h1><p id="page-subtitle">Dùng chuột và bàn phím laptop trên điện thoại Android.</p></div>
+      <button class="button primary" type="button" data-dialog="pair"><span data-icon="plus"></span>Ghép máy mới</button>
+    </section>
+    <div class="grid">
+      <div class="stack" id="work">
+        <section id="map" class="panel" aria-labelledby="map-title">
+          <div class="map-header row between wrap">
+            <div><h2 id="map-title">Vị trí điện thoại</h2><small>Điện thoại nằm bên nào của laptop?</small></div>
+            <div class="seg" role="group" aria-label="Vị trí điện thoại">
+              <button type="button" data-side="left" aria-pressed="false">Bên trái</button><button type="button" data-side="right" aria-pressed="true">Bên phải</button>
+            </div>
+          </div>
+          <div class="board">
+            <div class="board-top"><span class="badge live" id="hud" role="status"><span class="dot"></span><span>Chuột đang ở laptop</span></span></div>
+            <div class="devices" id="devices" data-side="right">
+              <div class="display"><span data-icon="monitor"></span><strong>Laptop</strong><small id="display-label">Màn hình chính</small></div>
+              <div class="cable" aria-hidden="true"></div>
+              <button class="edge" id="edge" type="button" aria-label="Thử chuyển chuột qua cổng mép" title="Rê chuột hoặc bấm để thử"></button>
+              <div class="phone" id="phone" aria-hidden="true" title="Kéo lên hoặc xuống để đổi vị trí"><span data-icon="phone"></span><span>Android</span></div>
+            </div>
+            <div class="board-bottom"><span class="badge" id="map-range">Cổng mép · 36%–68%</span></div>
+          </div>
+          <div class="map-action">
+            <div><strong id="handoff-title">Điều khiển điện thoại</strong><small id="handoff-help">Bấm nút hoặc giữ chuột trên vạch xanh để thử.</small></div>
+            <button class="button primary" id="handoff" type="button">Thử chuyển sang điện thoại</button>
+          </div>
+          <details class="guide" id="portal-settings">
+            <summary>Tùy chỉnh chuyển chuột</summary>
+            <div class="map-controls">
+              <label class="position"><span class="row between"><strong>Vị trí vạch xanh</strong><output id="position-value" for="position">36%</output></span><input type="range" id="position" min="8" max="60" value="36"></label>
+              <label class="toggle"><span>Giữ chuột ở laptop</span><input id="lock" type="checkbox" role="switch"></label>
+              <label class="toggle line"><span>Thử vạch xanh tại chỗ</span><input id="edge-test" type="checkbox" role="switch"></label>
+              <small class="hint">Kéo hình điện thoại lên hoặc xuống để chỉnh vị trí. Chế độ thử tại chỗ giữ chuột trên laptop.</small>
+            </div>
+          </details>
+        </section>
+        <section class="panel pad" id="tools" aria-labelledby="tools-title">
+          <h2 id="tools-title">Dùng nhanh</h2>
+          <div class="tools">
+            <button class="tool" type="button" data-dialog="screen" data-needs-session><span data-icon="monitor"></span><strong>Xem điện thoại</strong><small>Mở màn hình trên laptop</small></button>
+            <button class="tool" type="button" data-dialog="compose" data-needs-session><span data-icon="keyboard"></span><strong>Gõ tiếng Việt</strong><small>Soạn và dán · F8</small></button>
+            <button class="tool" type="button" data-dialog="shelf" data-needs-session><span data-icon="folder"></span><strong>Chuyển tệp</strong><small>Tệp, ảnh và liên kết</small></button>
+            <button class="tool" type="button" data-dialog="web" data-needs-session><span data-icon="grid"></span><strong>Điều khiển laptop</strong><small>Bàn rê và trình chiếu</small></button>
+            <button class="tool" type="button" data-action="capture" data-needs-session><span data-icon="camera"></span><strong>Chụp màn hình</strong><small>Màn hình điện thoại</small></button>
+            <button class="tool" type="button" data-action="ring" data-needs-session><span data-icon="bell"></span><strong>Tìm điện thoại</strong><small>Gửi thông báo</small></button>
+          </div>
+        </section>
+        <section class="panel pad stack" id="settings" aria-labelledby="settings-title" hidden>
+          <h2 id="settings-title">Thiết lập cổng mép</h2>
+          <label class="field">Màn hình máy tính<select id="display-select"><option>Màn hình chính</option><option>Màn hình ngoài</option></select></label>
+          <label class="field">Thời gian giữ chuột<select id="delay"><option value="160">160 ms</option><option value="250">250 ms</option><option value="400">400 ms</option></select></label>
+          <div><button class="button" type="button" data-dialog="shortcuts"><span data-icon="keyboard"></span>Xem phím tắt</button></div>
+        </section>
+      </div>
+      <div class="stack" id="controls">
+        <section class="panel pad" id="device" aria-labelledby="device-title">
+          <div class="row between device-head"><h2 id="device-title">Điện thoại</h2><span class="badge live" id="device-badge"><span class="dot"></span><span>Đã kết nối</span></span></div>
+          <div class="row"><span class="symbol" data-icon="phone"></span><div class="fill"><div class="device-name">Redmi K70 Pro</div><small>Android · Hồ sơ mẫu</small></div></div>
+          <div class="row telemetry" id="telemetry"><span data-icon="battery"></span><small>84% pin · Trống 112 GB</small></div>
+          <ol class="steps" id="steps">
+            <li class="row"><span data-icon="check"></span>Đã ghép</li>
+            <li class="row"><span data-icon="check"></span>Đã kết nối</li>
+            <li class="row"><span data-icon="circle"></span>Đang điều khiển</li>
+          </ol>
+          <button class="button" id="connection" type="button">Dừng phiên</button>
+        </section>
+        <section class="panel pad" id="clipboard" aria-labelledby="clipboard-title">
+          <div class="row"><span class="symbol" data-icon="clipboard"></span><div><h2 id="clipboard-title">Sao chép và dán</h2><small id="clipboard-state" role="status">Sao chép ở một máy, dán ở máy kia.</small></div></div>
+          <label class="toggle"><span>Chia sẻ văn bản tự động</span><input type="checkbox" id="auto-clipboard" checked role="switch"></label>
+          <label class="toggle line"><span>Tạm dừng chia sẻ</span><input type="checkbox" id="private-clipboard" role="switch" aria-describedby="clipboard-tip"></label>
+          <small id="clipboard-tip">Bật tạm dừng trước khi sao chép mã OTP hoặc mật khẩu.</small>
+          <div class="row wrap clipboard-actions"><button class="button" type="button" data-clipboard="send">Gửi sang điện thoại</button><button class="button" type="button" data-clipboard="receive">Lấy về laptop</button></div>
+        </section>
+      </div>
+    </div>
+    <footer class="footer"><span><kbd>F12</kbd> Về laptop</span><span><kbd>F8</kbd> Soạn nhanh</span><span>Dữ liệu và thao tác trong bản mẫu được mô phỏng.</span></footer>
+  </main>
+</div>
+<dialog id="modal" aria-labelledby="modal-title">
+  <div class="dialog-head row between"><h2 id="modal-title"></h2><form method="dialog"><button type="submit" class="button icon-only" aria-label="Đóng" data-icon="close"></button></form></div>
+  <div class="dialog-body" id="modal-body"></div>
+</dialog>
+<div id="toast" class="toast" role="status" hidden></div>
+<template id="pair-template">
+  <div class="seg" role="group" aria-label="Phương thức ghép nối"><button type="button" data-pair="qr" aria-pressed="true">Quét QR</button><button type="button" data-pair="code" aria-pressed="false">Nhập mã 6 số</button></div>
+  <div class="form-stack" id="pair-qr">
+    <ol class="pair-instructions">
+      <li>Kết nối laptop và điện thoại vào cùng mạng Wi‑Fi.</li>
+      <li>Trên điện thoại, mở <strong>Gỡ lỗi không dây</strong> trong Tùy chọn nhà phát triển.</li>
+      <li>Chọn <strong>Ghép nối thiết bị bằng mã QR</strong> để mở trình quét.</li>
+    </ol>
+    <div class="qr" aria-hidden="true"></div>
+    <small class="preview-note">Đây là mã minh họa. Bạn có thể thử bước tiếp theo ngay trên bản mẫu.</small>
+    <button class="button primary" type="button" data-action="pair-device">Thử ghép bằng QR</button>
+  </div>
+  <form id="pair-code" hidden>
+    <p>Trong <strong>Gỡ lỗi không dây</strong>, chọn <strong>Ghép nối thiết bị bằng mã ghép nối</strong> để xem địa chỉ và mã 6 số.</p>
+    <label class="field">IP và cổng ghép<input name="endpoint" placeholder="192.168.1.24:37123" required></label>
+    <label class="field">Mã ghép 6 số<input name="code" inputmode="numeric" pattern="[0-9]{6}" maxlength="6" placeholder="123456" required></label>
+    <button class="button primary" type="submit">Thử ghép bằng mã</button>
+  </form>
+  <div id="pair-success" class="form-stack" hidden><p><strong>Đã ghép Redmi K70 Pro.</strong> Bạn có thể kết nối để thử dùng chuột và bàn phím.</p><button class="button primary" type="button" data-action="use-device">Kết nối điện thoại</button></div>
+</template>
+<template id="compose-template">
+  <form id="compose-form">
+    <label class="field">Gửi sang Redmi K70 Pro<textarea id="compose-text" rows="4" placeholder="Nhập nội dung tiếng Việt…" required></textarea></label>
+    <small><kbd>Enter</kbd> Gửi và dán · <kbd>Shift + Enter</kbd> Xuống dòng · <kbd>Esc</kbd> Đóng</small>
+    <button class="button primary" type="submit">Gửi và dán</button>
+  </form>
+</template>
+<template id="shelf-template">
+  <form id="link-form"><label class="field">Gửi liên kết sang Android<input name="url" type="url" placeholder="https://example.com" required></label><button class="button" type="submit">Gửi liên kết</button></form>
+  <label class="field drop" id="drop-zone">Kéo thả hoặc chọn tệp<input id="shelf-file" type="file"></label>
+  <div class="row wrap"><button class="button" type="button" data-feedback="Đã mô phỏng lấy ảnh mới nhất về PC.">Lấy ảnh mới nhất</button><button class="button" type="button" data-feedback="Đã mô phỏng lấy tệp tải xuống về PC.">Lấy tệp mới nhất</button></div>
+</template>
+<template id="web-template">
+  <p>Bản xem thử các nút sẽ xuất hiện trên trình duyệt điện thoại.</p>
+  <div class="remote">
+    <label class="field">Hồ sơ điều khiển<select id="profile"><option value="general">Chung</option><option value="slides">PowerPoint / PDF</option><option value="code">VS Code</option></select></label>
+    <div class="row wrap" id="remote-actions"></div>
+    <button class="trackpad button" type="button" data-feedback="Đã mô phỏng thao tác trên bàn rê.">Chạm hoặc kéo để thử bàn rê</button>
+  </div>
+</template>
+<template id="screen-template">
+  <div class="screen-demo"><strong>Redmi K70 Pro</strong><span>Màn hình minh họa</span></div>
+  <small>Cổng mép tạm dừng trong khi cửa sổ màn hình điện thoại đang mở.</small>
+</template>
+<template id="shortcuts-template">
+  <dl class="shortcut-list">
+    <dt>Về laptop</dt><dd><kbd>F12</kbd></dd>
+    <dt>Mở soạn nhanh</dt><dd><kbd>F8</kbd></dd>
+    <dt>Lấy clipboard về PC</dt><dd><kbd>Ctrl + Alt + C</kbd></dd>
+    <dt>Gửi clipboard sang điện thoại</dt><dd><kbd>Ctrl + Alt + V</kbd></dd>
+    <dt>Chụp màn hình điện thoại</dt><dd><kbd>Ctrl + Alt + S</kbd></dd>
+  </dl>
+</template>
+<script>
+  const icons = {
+    devices: '<rect x="2" y="4" width="14" height="11" rx="2"/><path d="M5 20h8m-4-5v5"/><rect x="16" y="9" width="6" height="11" rx="1.5"/>',
+    monitor: '<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/>',
+    phone: '<rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/>',
+    grid: '<rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>',
+    settings: '<circle cx="12" cy="12" r="3"/><path d="m10 3-.6 2.4-2 .9-2.2-1.1-1.9 3.3 1.8 1.7v2.4l-1.8 1.8 1.9 3.3 2.3-.7 2 .9.5 2.1h4l.5-2.1 2-.9 2.3.7 1.9-3.3-1.8-1.8v-2.4l1.8-1.7-1.9-3.3-2.2 1.1-2-.9L14 3z"/>',
+    keyboard: '<rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 9h.1m3.9 0h.1m3.9 0h.1m3.9 0h.1M6 13h.1m3.9 0h.1m3.9 0h.1m3.9 0h.1M8 16h8"/>',
+    moon: '<path d="M20.8 14.2a9 9 0 0 1-11-11 9 9 0 1 0 11 11Z"/>',
+    sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M19 5l-1.5 1.5m-11 11L5 19"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    check: '<circle cx="12" cy="12" r="9"/><path d="m8 12 2.5 2.5L16 9"/>',
+    circle: '<circle cx="12" cy="12" r="9"/>',
+    battery: '<rect x="2" y="7" width="18" height="10" rx="2"/><path d="M22 10v4M5 12h11"/>',
+    folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+    camera: '<path d="M4 7h4l2-2h4l2 2h4a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1Z"/><circle cx="12" cy="13" r="3"/>',
+    bell: '<path d="M18 8a6 6 0 0 0-12 0c0 6-3 7-3 9h18c0-2-3-3-3-9m-8 12a2 2 0 0 0 4 0"/>',
+    clipboard: '<path d="M16 4h2a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2h2"/><rect x="8" y="2" width="8" height="5" rx="1"/><path d="M8 12h8m-8 4h6"/>',
+    close: '<path d="m6 6 12 12M6 18 18 6"/>'
+  };
+  const byId = id => document.getElementById(id);
+  const all = (selector, root = document) => [...root.querySelectorAll(selector)];
+  function paintIcon(element, name) {
+    element.innerHTML = '<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + icons[name] + '</svg>';
+  }
+  all('[data-icon]').forEach(element => paintIcon(element, element.dataset.icon));
+
+  const modal = byId('modal');
+  const modalBody = byId('modal-body');
+  const edge = byId('edge');
+  const phone = byId('phone');
+  const position = byId('position');
+  const state = { connected: true, controlling: false, dialog: '' };
+  let edgeTimer;
+  let toastTimer;
+  let dragStart;
+
+  function announce(message) {
+    clearTimeout(toastTimer);
+    const toast = byId('toast');
+    toast.textContent = message;
+    toast.hidden = false;
+    if (modal.open) {
+      if (toast.parentElement !== modal) modal.append(toast);
+    } else if (toast.parentElement !== document.body) {
+      document.body.append(toast);
+    }
+    toastTimer = setTimeout(() => { toast.hidden = true; }, 3000);
+  }
+
+  function badge(id, text, active) {
+    const element = byId(id);
+    if (element.lastElementChild.textContent !== text) element.lastElementChild.textContent = text;
+    element.classList.toggle('live', active);
+  }
+
+  function renderHandoff({ locked, test, preview }) {
+    let title = 'Điều khiển điện thoại';
+    let help = 'Bấm nút hoặc giữ chuột trên vạch xanh để thử.';
+    let action = 'Thử chuyển sang điện thoại';
+    if (!state.connected) {
+      title = 'Điện thoại đang ngắt kết nối';
+      help = 'Kết nối lại Redmi K70 Pro để dùng chuột trên điện thoại.';
+      action = 'Kết nối lại';
+    } else if (preview) {
+      title = 'Đang xem màn hình điện thoại';
+      help = 'Đóng cửa sổ điện thoại để chuyển chuột bằng vạch xanh.';
+    } else if (locked) {
+      title = 'Chuột được giữ ở laptop';
+      help = 'Mở khóa để có thể chuyển sang điện thoại.';
+      action = 'Mở khóa chuột';
+    } else if (test) {
+      title = 'Thử vạch xanh tại chỗ';
+      help = 'Chuột vẫn ở laptop khi bạn thử.';
+      action = 'Thử vạch xanh';
+    } else if (state.controlling) {
+      title = 'Chuột đang ở điện thoại';
+      help = 'Bấm nút hoặc nhấn F12 để quay về.';
+      action = 'Đưa chuột về laptop';
+    }
+    byId('handoff-title').textContent = title;
+    byId('handoff-help').textContent = help;
+    byId('handoff').textContent = action;
+    byId('handoff').disabled = preview;
+  }
+
+  function renderSession() {
+    const locked = byId('lock').checked;
+    const test = byId('edge-test').checked;
+    const preview = state.dialog === 'screen';
+    const privateMode = byId('private-clipboard').checked;
+    const auto = byId('auto-clipboard').checked;
+    const hud = !state.connected ? 'Đã ngắt kết nối'
+      : preview ? 'Đang xem màn hình'
+      : locked ? 'Đã khóa ở laptop'
+      : test ? 'Đang thử tại chỗ'
+      : state.controlling ? 'Chuột đang ở điện thoại' : 'Chuột đang ở laptop';
+    badge('hud', hud, state.connected && !locked && !preview);
+    badge('device-badge', state.connected ? 'Đã kết nối' : 'Đã ghép', state.connected);
+    badge('network', state.connected ? 'Wi‑Fi nội bộ' : 'Đã ngắt kết nối', state.connected);
+    const completed = [true, state.connected, state.controlling];
+    all('#steps li').forEach((step, index) => {
+      step.classList.toggle('done', completed[index]);
+      paintIcon(step.firstElementChild, completed[index] ? 'check' : 'circle');
+    });
+    byId('telemetry').hidden = !state.connected;
+    byId('connection').textContent = state.connected ? 'Ngắt kết nối' : 'Kết nối lại';
+    edge.disabled = !state.connected || locked || preview;
+    all('[data-needs-session]').forEach(button => { button.disabled = !state.connected; });
+    all('[data-clipboard]').forEach(button => {
+      button.disabled = !state.connected || privateMode;
+    });
+    const clipboardText = !state.connected ? 'Kết nối điện thoại để chia sẻ văn bản.'
+      : privateMode ? 'Đang tạm dừng chia sẻ.'
+      : auto ? 'Sao chép ở một máy, dán ở máy kia.' : 'Dùng các nút bên dưới để gửi hoặc lấy văn bản.';
+    const clipboardState = byId('clipboard-state');
+    if (clipboardState.textContent !== clipboardText) clipboardState.textContent = clipboardText;
+    renderHandoff({ locked, test, preview });
+  }
+
+  function toLaptop() {
+    if (!state.controlling) return;
+    state.controlling = false;
+    renderSession();
+    announce('Chuột và bàn phím đã về laptop.');
+  }
+
+  function useEdge() {
+    if (edge.disabled) return;
+    if (byId('edge-test').checked) {
+      announce('Đã chạm cổng mép. Chuột vẫn ở laptop.');
+      return;
+    }
+    if (!state.controlling) {
+      state.controlling = true;
+      renderSession();
+      announce('Đang điều khiển Redmi K70 Pro. Nhấn F12 để về laptop.');
+    }
+  }
+
+  edge.addEventListener('pointerenter', event => {
+    if (event.pointerType === 'mouse') edgeTimer = setTimeout(useEdge, Number(byId('delay').value));
+  });
+  edge.addEventListener('pointerleave', () => clearTimeout(edgeTimer));
+  edge.addEventListener('click', useEdge);
+  function toggleConnection() {
+    state.connected = !state.connected;
+    state.controlling = false;
+    renderSession();
+    announce(state.connected ? 'Đã mô phỏng kết nối lại Redmi K70 Pro.' : 'Đã ngắt kết nối. Chuột và bàn phím ở laptop.');
+  }
+  byId('connection').addEventListener('click', toggleConnection);
+  byId('handoff').addEventListener('click', () => {
+    if (!state.connected) {
+      toggleConnection();
+    } else if (byId('lock').checked) {
+      byId('lock').checked = false;
+      renderSession();
+      announce('Đã mở khóa chuột.');
+    } else if (state.controlling) {
+      toLaptop();
+    } else {
+      useEdge();
+    }
+  });
+  ['lock', 'edge-test', 'auto-clipboard', 'private-clipboard'].forEach(id => {
+    byId(id).addEventListener('change', () => {
+      if (id === 'lock' || id === 'edge-test') {
+        clearTimeout(edgeTimer);
+        if (byId(id).checked) toLaptop();
+      }
+      renderSession();
+    });
+  });
+
+  function renderPosition() {
+    const top = Number(position.value);
+    byId('devices').style.setProperty('--edge-top', top + '%');
+    byId('map-range').textContent = 'Cổng mép · ' + top + '%–' + (top + 32) + '%';
+    byId('position-value').textContent = top + '%';
+  }
+  position.addEventListener('input', renderPosition);
+  phone.addEventListener('pointerdown', event => {
+    if (event.button !== 0 || dragStart) return;
+    dragStart = { pointer: event.pointerId, y: event.clientY, top: Number(position.value) };
+    phone.setPointerCapture(event.pointerId);
+  });
+  phone.addEventListener('pointermove', event => {
+    if (event.pointerId !== dragStart?.pointer) return;
+    const delta = (event.clientY - dragStart.y) / byId('devices').clientHeight;
+    position.value = Math.round(dragStart.top + delta * 100);
+    renderPosition();
+  });
+  phone.addEventListener('lostpointercapture', () => { dragStart = undefined; });
+  all('button[data-side]').forEach(button => button.addEventListener('click', () => {
+    byId('devices').dataset.side = button.dataset.side;
+    all('button[data-side]').forEach(option => option.setAttribute('aria-pressed', String(option === button)));
+  }));
+  byId('display-select').addEventListener('change', event => { byId('display-label').textContent = event.target.value; });
+  byId('theme').addEventListener('click', event => {
+    const dark = document.documentElement.dataset.theme !== 'dark';
+    document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+    event.currentTarget.setAttribute('aria-pressed', String(dark));
+    paintIcon(event.currentTarget.firstElementChild, dark ? 'sun' : 'moon');
+  });
+
+  const views = {
+    desk: ['Bàn làm việc', 'Dùng chuột và bàn phím laptop trên điện thoại Android.'],
+    device: ['Thiết bị', 'Xem điện thoại đã ghép và kết nối lại khi cần.'],
+    tools: ['Công cụ', 'Mở các tiện ích dùng chung giữa laptop và điện thoại.'],
+    settings: ['Cài đặt', 'Chọn màn hình máy tính và điều chỉnh cách chuyển chuột.']
+  };
+  all('[data-nav]').forEach(button => button.addEventListener('click', () => {
+    const view = button.dataset.nav;
+    document.querySelector('.grid').dataset.view = view;
+    byId('map').hidden = view !== 'desk';
+    byId('tools').hidden = view !== 'desk' && view !== 'tools';
+    byId('work').hidden = view === 'device';
+    byId('controls').hidden = view === 'tools' || view === 'settings';
+    byId('settings').hidden = view !== 'settings';
+    byId('page-title').textContent = views[view][0];
+    byId('page-subtitle').textContent = views[view][1];
+    all('[data-nav]').forEach(item => item.removeAttribute('aria-current'));
+    button.setAttribute('aria-current', 'page');
+  }));
+
+  const titles = {
+    pair: 'Ghép máy mới', compose: 'Gõ tiếng Việt', shelf: 'Chuyển tệp và liên kết',
+    web: 'Điều khiển laptop từ điện thoại', screen: 'Màn hình điện thoại', shortcuts: 'Phím tắt VietDesk'
+  };
+  const remoteActions = {
+    general: ['Tắt tiếng', 'Giảm âm lượng', 'Tăng âm lượng'],
+    slides: ['Slide trước', 'Slide tiếp', 'Bật / tắt laser'],
+    code: ['Sao chép', 'Dán', 'Hoàn tác']
+  };
+  function renderRemote() {
+    const buttons = remoteActions[byId('profile').value].map(action => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'button';
+      button.dataset.feedback = 'Đã mô phỏng thao tác: ' + action + '.';
+      button.textContent = action;
+      return button;
+    });
+    byId('remote-actions').replaceChildren(...buttons);
+  }
+  function openDialog(name) {
+    if (modal.open) return;
+    state.dialog = name;
+    byId('modal-title').textContent = titles[name];
+    modalBody.replaceChildren(byId(name + '-template').content.cloneNode(true));
+    if (name === 'pair') {
+      const squares = Array.from({length: 289}, (_, index) => {
+        const square = document.createElement('i');
+        square.classList.toggle('blank', ((index * 23) ^ (Math.floor(index / 17) * 17)) % 7 < 4);
+        return square;
+      });
+      modalBody.querySelector('.qr').append(...squares);
+    }
+    if (name === 'web') {
+      renderRemote();
+      byId('profile').addEventListener('change', renderRemote);
+      const trackpad = modalBody.querySelector('.trackpad');
+      trackpad.addEventListener('pointerdown', event => trackpad.setPointerCapture(event.pointerId));
+    }
+    if (name === 'screen') toLaptop();
+    if (name === 'shelf') {
+      const zone = byId('drop-zone');
+      zone.addEventListener('dragover', event => {
+        event.preventDefault();
+        zone.classList.add('over');
+      });
+      zone.addEventListener('dragleave', () => zone.classList.remove('over'));
+      zone.addEventListener('drop', event => {
+        event.preventDefault();
+        zone.classList.remove('over');
+        if (event.dataTransfer.files.length) announce('Đã mô phỏng gửi ' + event.dataTransfer.files[0].name + '.');
+      });
+      byId('shelf-file').addEventListener('change', event => {
+        if (event.target.files.length) announce('Đã mô phỏng gửi ' + event.target.files[0].name + '.');
+      });
+    }
+    renderSession();
+    modal.showModal();
+    if (name === 'compose') byId('compose-text').focus();
+  }
+  modal.addEventListener('close', () => {
+    state.dialog = '';
+    byId('toast').hidden = true;
+    renderSession();
+  });
+  function closeWithFeedback(message) {
+    modal.addEventListener('close', () => announce(message), { once: true });
+    modal.close();
+  }
+  function markPaired() {
+    state.connected = false;
+    state.controlling = false;
+    byId('pair-qr').hidden = true;
+    byId('pair-code').hidden = true;
+    modalBody.querySelector('.seg').hidden = true;
+    byId('pair-success').hidden = false;
+    byId('pair-success').querySelector('button').focus();
+    renderSession();
+  }
+  function clipboard(direction) {
+    if (!state.connected) {
+      announce('Kết nối điện thoại để dùng clipboard.');
+    } else if (byId('private-clipboard').checked) {
+      announce('Clipboard chung đang tạm dừng.');
+    } else {
+      announce(direction === 'send' ? 'Đã mô phỏng gửi clipboard sang Android.' : 'Đã mô phỏng lấy clipboard về PC.');
+    }
+  }
+  function capture() {
+    announce(state.connected ? 'Đã mô phỏng chụp màn hình điện thoại vào clipboard.' : 'Kết nối điện thoại để chụp màn hình.');
+  }
+  document.addEventListener('click', event => {
+    const button = event.target.closest('button');
+    if (!button) return;
+    if (button.dataset.dialog) openDialog(button.dataset.dialog);
+    if (button.dataset.clipboard) clipboard(button.dataset.clipboard);
+    if (button.dataset.feedback) announce(button.dataset.feedback);
+    if (button.dataset.pair) {
+      all('[data-pair]', modalBody).forEach(tab => tab.setAttribute('aria-pressed', String(tab === button)));
+      byId('pair-qr').hidden = button.dataset.pair !== 'qr';
+      byId('pair-code').hidden = button.dataset.pair !== 'code';
+    }
+    switch (button.dataset.action) {
+      case 'pair-device': markPaired(); break;
+      case 'use-device':
+        state.connected = true;
+        closeWithFeedback('Đã mô phỏng kết nối Redmi K70 Pro.');
+        break;
+      case 'capture': capture(); break;
+      case 'ring': announce('Đã mô phỏng gửi thông báo tìm điện thoại.'); break;
+    }
+  });
+  modalBody.addEventListener('submit', event => {
+    event.preventDefault();
+    const form = event.target;
+    if (form.id === 'pair-code') markPaired();
+    if (form.id === 'compose-form') {
+      if (!byId('compose-text').value.trim()) {
+        announce('Nhập nội dung để gửi.');
+        return;
+      }
+      if (byId('private-clipboard').checked) {
+        announce('Tắt chế độ tạm dừng clipboard trước khi gửi.');
+        return;
+      }
+      closeWithFeedback('Đã mô phỏng gửi và dán nội dung sang Android.');
+    }
+    if (form.id === 'link-form') {
+      const url = new URL(form.elements.url.value);
+      if (!['http:', 'https:'].includes(url.protocol)) {
+        announce('Nhập liên kết HTTP hoặc HTTPS.');
+        return;
+      }
+      announce('Đã mô phỏng gửi liên kết sang Android.');
+      form.reset();
+    }
+  });
+  document.addEventListener('keydown', event => {
+    if (event.isComposing || event.repeat) return;
+    if (event.key === 'Enter' && !event.shiftKey && event.target.id === 'compose-text') {
+      event.preventDefault();
+      event.target.form.requestSubmit();
+    }
+    if (event.key === 'F8') {
+      event.preventDefault();
+      if (state.connected) openDialog('compose');
+      else announce('Kết nối điện thoại để dùng soạn nhanh.');
+    }
+    if (event.key === 'F12') {
+      event.preventDefault();
+      toLaptop();
+    }
+    if (event.ctrlKey && event.altKey && !modal.open) {
+      const key = event.key.toLowerCase();
+      if (['c', 'v', 's'].includes(key)) {
+        event.preventDefault();
+        if (key === 's') capture();
+        else clipboard(key === 'c' ? 'receive' : 'send');
+      }
+    }
+  });
+  renderSession();
+  renderPosition();
+</script>
+</body>
+</html>

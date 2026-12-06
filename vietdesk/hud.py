@@ -4,6 +4,7 @@ import ctypes as c
 from ctypes import wintypes as w
 import tkinter as tk
 
+from . import theme
 from .gestures import PORTAL_SPAN
 from .win_input import list_monitors, monitor_area, resolve_portal_monitor, u
 
@@ -21,23 +22,25 @@ u.GetPhysicalCursorPos.argtypes = (c.POINTER(w.POINT),)
 
 class WindowsHud:
     COLORS = {
-        "ready": "#22c55e",
-        "android": "#3b82f6",
-        "locked": "#f59e0b",
-        "paused": "#94a3b8",
-        "test": "#14b8a6",
-        "test_hit": "#eab308",
-        "lost": "#ef4444",
+        "ready": theme.ACCENT,
+        "android": theme.ACCENT_HOVER,
+        "locked": theme.MUTED,
+        "paused": theme.MUTED,
+        "test": theme.ACCENT,
+        "test_hit": theme.TEXT,
+        "lost": theme.DANGER,
     }
 
     def __init__(self, root):
         self.root = root
         self.bar = self._window()
         self.pill = self._window()
-        self.label = tk.Label(self.pill, background="#17253a", foreground="#ffffff",
+        self.label = tk.Label(self.pill, background=theme.SURFACE, foreground=theme.TEXT,
                               padx=12, pady=6, font=("TkDefaultFont", 9, "bold"))
         self.label.pack()
         self.hide_timer = None
+        self.laser = None
+        self.laser_timer = None
 
     def _window(self):
         window = tk.Toplevel(self.root)
@@ -76,7 +79,7 @@ class WindowsHud:
                 left, m_top, right, bottom = area.left, area.top, area.right, area.bottom
 
             height = bottom - m_top
-            color = self.COLORS.get(state, "#40b28c")
+            color = self.COLORS.get(state, theme.ACCENT)
             if status != "missing":
                 self.bar.configure(background=color)
                 bar_w = 5 if state in ("test", "test_hit") else 3
@@ -104,6 +107,32 @@ class WindowsHud:
     def _hide_pill(self):
         self.hide_timer = None
         self._native_hide(self.pill)
+
+    def show_laser(self, x, y):
+        if self.laser is None:
+            self.laser = self._window()
+            self.laser.configure(background=theme.DANGER)
+        if self.laser_timer:
+            self.root.after_cancel(self.laser_timer)
+        self._native_show(self.laser, x, y, 12, 12)
+        hwnd = u.GetAncestor(self.laser.winfo_id(), 2) or self.laser.winfo_id()
+        import ctypes.wintypes as types
+
+        gdi = c.WinDLL("gdi32")
+        gdi.CreateEllipticRgn.restype = types.HRGN
+        gdi.DeleteObject.argtypes = (types.HGDIOBJ,)
+        u.SetWindowRgn.argtypes = (types.HWND, types.HRGN, types.BOOL)
+        region = gdi.CreateEllipticRgn(0, 0, 12, 12)
+        if region and not u.SetWindowRgn(hwnd, region, True):
+            gdi.DeleteObject(region)
+        self.laser_timer = self.root.after(350, self.hide_laser)
+
+    def hide_laser(self):
+        if self.laser_timer:
+            self.root.after_cancel(self.laser_timer)
+            self.laser_timer = None
+        if self.laser:
+            self._native_hide(self.laser)
 
     def close(self):
         if self.hide_timer:

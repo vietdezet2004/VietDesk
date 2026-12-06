@@ -8,10 +8,16 @@ from vietdesk.session import Session
 
 class GestureTests(unittest.TestCase):
     def test_portal_ignores_top_and_bottom_corners(self):
+        # Default portal: short quarter-height segment near the bottom (70%–95%).
         self.assertFalse(inside_portal(10, 0, 1080))
-        self.assertTrue(inside_portal(520, 0, 1080))
-        self.assertFalse(inside_portal(1060, 0, 1080))
-        self.assertTrue(inside_portal(-500, -1080, 0))
+        self.assertFalse(inside_portal(520, 0, 1080))
+        self.assertTrue(inside_portal(800, 0, 1080))
+        self.assertTrue(inside_portal(1020, 0, 1080))
+        self.assertFalse(inside_portal(1070, 0, 1080))
+        self.assertTrue(inside_portal(-200, -1080, 0))
+        # A custom start still yields a quarter-height span.
+        self.assertTrue(inside_portal(520, 0, 1080, start=0.30))
+        self.assertFalse(inside_portal(700, 0, 1080, start=0.30))
 
     def test_portal_requires_outward_movement_and_dwell(self):
         portal = Portal(start=0.30, delay=0.16)

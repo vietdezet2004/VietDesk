@@ -6,13 +6,13 @@ import time
 from Xlib import X, display
 
 from .keys import SCAN, EVDEV_EXTENDED
-from .gestures import Portal, Shake, inside_portal
+from .gestures import PORTAL_START, Portal, Shake, inside_portal
 
 
 class X11Input:
     SHORTCUTS = {65: "compose", 66: "send_clipboard", 67: "get_clipboard", 69: "return"}
 
-    def __init__(self, session, side, notify, portal_start=0.30, portal_delay=0.16,
+    def __init__(self, session, side, notify, portal_start=PORTAL_START, portal_delay=0.16,
                  monitor_device="", locked=False, test_mode=False):
         self.session, self.side, self.notify = session, side, notify
         self.monitor_device = monitor_device

@@ -9,10 +9,12 @@ import threading
 import time
 
 from . import protocol as wire
+from .adb import online_from
 
 
 VERSION = "5.0.1"
 SEND_TIMEOUT = 2.5
+WATCHDOG_INTERVAL = 3.5
 ECHO_WINDOW = 3.5
 
 
@@ -127,6 +129,7 @@ class Session:
             self.stream = _SocketReader(self.socket, self.closed, self.process)
             threading.Thread(target=self._send, daemon=True, name="vietdesk-input").start()
             threading.Thread(target=self._listen, daemon=True, name="vietdesk-device").start()
+            threading.Thread(target=self._watchdog, daemon=True, name="vietdesk-watchdog").start()
         except Exception:
             self.close()
             raise
@@ -137,6 +140,8 @@ class Session:
             if self.clipboard_paused:
                 self.clip_request = None
                 self._sent_echoes.clear()
+                with self.condition:
+                    self.events = deque(event for event in self.events if event[0] != "clipboard_write")
 
     def post(self, operation, *args):
         with self.condition:
@@ -184,7 +189,7 @@ class Session:
             self.keys.clear()
             self.buttons = 0
             return wire.keyboard(self.keys) + wire.mouse(0)
-        if name == "raw":
+        if name in ("raw", "clipboard_write"):
             return args[0]
         raise ConnectionError("Mạng bị nghẽn. Đã dừng phiên để trả chuột về máy tính.")
 
@@ -251,22 +256,37 @@ class Session:
             if self.stream:
                 self.stream.close()
 
-    def _handle_loss(self):
-        if not self.closed.is_set():
-            if self.notify:
-                self.notify("lost", "Mất kết nối Android. Đã trả điều khiển về laptop.")
-            self.close()
+    def _watchdog(self):
+        while not self.closed.wait(WATCHDOG_INTERVAL):
+            try:
+                alive = self.process.poll() is None and self.serial in online_from(
+                    self.adb.run("devices", timeout=SEND_TIMEOUT)
+                )
+                if alive and not self.closed.is_set():
+                    # ADB can still list the transport while its network peer is unreachable.
+                    self.adb.run("shell", "true", serial=self.serial, timeout=SEND_TIMEOUT)
+            except (OSError, RuntimeError, subprocess.TimeoutExpired):
+                alive = False
+            if not alive:
+                self._handle_loss()
+                return
 
-    def _record_outbound_clip(self, text, quiet=False):
-        with self.clip_lock:
-            self.sequence += 1
-            seq = self.sequence
-            self._sent_echoes.append((_norm_clip(text), time.monotonic() + ECHO_WINDOW))
-            if quiet:
-                self._quiet_sequences.add(seq)
-                if len(self._quiet_sequences) > 32:
-                    self._quiet_sequences.clear()
-            return seq
+    def _handle_loss(self):
+        if self._mark_closed():
+            try:
+                if self.notify:
+                    self.notify("lost", "Mất kết nối Android. Đã trả điều khiển về laptop.")
+            finally:
+                self._cleanup()
+
+    def _record_outbound_clip_locked(self, text, quiet=False):
+        self.sequence += 1
+        self._sent_echoes.append((_norm_clip(text), time.monotonic() + ECHO_WINDOW))
+        if quiet:
+            self._quiet_sequences.add(self.sequence)
+            if len(self._quiet_sequences) > 32:
+                self._quiet_sequences.clear()
+        return self.sequence
 
     def clipboard_get(self):
         with self.clip_lock:
@@ -289,22 +309,30 @@ class Session:
         with self.clip_lock:
             if self.clipboard_paused:
                 return
-        seq = self._record_outbound_clip(text, quiet=quiet)
-        self.post("raw", wire.clipboard_set(text, seq))
+            seq = self._record_outbound_clip_locked(text, quiet=quiet)
+            self.post("clipboard_write", wire.clipboard_set(text, seq))
 
     def paste_text(self, text):
-        seq = self._record_outbound_clip(text, quiet=False)
+        with self.clip_lock:
+            seq = self._record_outbound_clip_locked(text)
         frames = wire.clipboard_set(text, seq)
         frames += wire.keyboard({224, 25}) + wire.keyboard(set())
         self.post("raw", frames)
 
-    def close(self):
+    def _mark_closed(self):
         with self.condition:
             if self.closed.is_set():
-                return
+                return False
             self.closed.set()
             self.events.clear()
             self.condition.notify_all()
+            return True
+
+    def close(self):
+        if self._mark_closed():
+            self._cleanup()
+
+    def _cleanup(self):
         if self.socket:
             with suppress(OSError):
                 self.socket.shutdown(socket.SHUT_RDWR)

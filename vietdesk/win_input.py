@@ -7,7 +7,7 @@ import threading
 import time
 
 from .keys import SCAN, EXTENDED
-from .gestures import PORTAL_DELAY, Portal, Shake, inside_portal
+from .gestures import PORTAL_DELAY, PORTAL_START, Portal, Shake, inside_portal
 
 u = c.WinDLL("user32", use_last_error=True)
 k = c.WinDLL("kernel32", use_last_error=True)
@@ -130,7 +130,7 @@ def resolve_portal_monitor(monitors, monitor_device="", side="right"):
 class WindowsInput:
     SHORTCUTS = {0x77: "compose", 0x78: "send_clipboard", 0x79: "get_clipboard", 0x7B: "return"}
 
-    def __init__(self, session, side, notify, portal_start=0.30, portal_delay=PORTAL_DELAY,
+    def __init__(self, session, side, notify, portal_start=PORTAL_START, portal_delay=PORTAL_DELAY,
                  monitor_device="", locked=False, test_mode=False):
         self._cfg_lock = threading.Lock()
         self.session = session
@@ -158,6 +158,7 @@ class WindowsInput:
         self.wheel = 0
         self.stop_requested = threading.Event()
         self.block_portal = threading.Event()
+        self.preview_open = threading.Event()
         self.worker = threading.Thread(target=self._run, daemon=True, name="vietdesk-win-input")
         self.worker.start()
 
@@ -173,6 +174,14 @@ class WindowsInput:
     def set_session(self, session):
         with self._cfg_lock:
             self.session = session
+        if self.thread_id:
+            u.PostThreadMessageW(self.thread_id, WM_APP_RECONFIG, 0, 0)
+
+    def suspend_for_preview(self, suspended):
+        if suspended:
+            self.preview_open.set()
+        else:
+            self.preview_open.clear()
         if self.thread_id:
             u.PostThreadMessageW(self.thread_id, WM_APP_RECONFIG, 0, 0)
 
@@ -226,7 +235,7 @@ class WindowsInput:
         return any(u.GetAsyncKeyState(vk) & 0x8000 for vk in (1, 2, 4, 16, 17, 18, 91, 92))
 
     def _enter(self, x, y):
-        if self.test_mode or self.locked or self.monitor_status != "ok":
+        if self.test_mode or self.locked or self.preview_open.is_set() or self.monitor_status != "ok":
             return
         if not self._session_ready() or self._dragging_or_modified():
             return
@@ -292,7 +301,7 @@ class WindowsInput:
     def _portal_tick(self):
         point = w.POINT()
         now = time.monotonic()
-        if self.active or self.block_portal.is_set() or not u.GetCursorPos(c.byref(point)):
+        if self.active or self.preview_open.is_set() or self.block_portal.is_set() or not u.GetCursorPos(c.byref(point)):
             self.portal.since = None
             return
         if not self.test_mode and (self.locked or not self._session_ready()):
@@ -313,8 +322,8 @@ class WindowsInput:
             self.portal_timer = u.SetTimer(None, 0, max(10, round(remaining * 1000) + 5), None)
 
     def _shortcut(self, command):
-        if command in ("return", "compose"):
-            if command == "compose":
+        if command in ("return", "compose", "select_vietqr"):
+            if command in ("compose", "select_vietqr"):
                 self.block_portal.set()
             self._exit()
         if command != "return":
@@ -340,6 +349,7 @@ class WindowsInput:
                     and self.monitor_status == "ok"
                     and now >= self.rearm_at
                     and not self.block_portal.is_set()
+                    and not self.preview_open.is_set()
                     and not self._dragging_or_modified()
                 ):
                     zone = self._edge_zone(x, y)
@@ -412,10 +422,18 @@ class WindowsInput:
                 self.swallowed.discard(ev.vk)
             return 1
         shortcut = self.SHORTCUTS.get(ev.vk)
-        if self.active and down and ev.vk in (0x43, 0x56) and (
+        if self.active and down and ev.vk in (0x43, 0x44, 0x50, 0x51, 0x52, 0x53, 0x56) and (
             self.modifiers.intersection({224, 228}) and self.modifiers.intersection({226, 230})
         ):
-            shortcut = "get_clipboard" if ev.vk == 0x43 else "send_clipboard"
+            shortcut = {
+                0x43: "get_clipboard",
+                0x44: "pull_latest_photo",
+                0x50: "send_clipboard_image",
+                0x51: "select_vietqr",
+                0x52: "toggle_record",
+                0x53: "screenshot",
+                0x56: "send_clipboard",
+            }[ev.vk]
         if self.active and down and shortcut:
             self.swallowed.add(ev.vk)
             self._shortcut(shortcut)
@@ -428,10 +446,15 @@ class WindowsInput:
 
     def _apply_reconfig(self):
         self._refresh_monitors(time.monotonic())
-        if self.active and (self.locked or self.test_mode or self.monitor_status != "ok" or not self._session_ready()):
+        if self.preview_open.is_set():
+            self.portal.since = None
+        if self.active and (self.locked or self.test_mode or self.preview_open.is_set()
+                            or self.monitor_status != "ok" or not self._session_ready()):
             self._exit()
 
     def _run(self):
+        from .win_window import HiddenWindow
+
         u.SetThreadDpiAwarenessContext(c.c_void_p(-4))  # Per-monitor aware v2.
         msg = w.MSG()
         u.PeekMessageW(c.byref(msg), None, 0, 0, 0)
@@ -440,10 +463,26 @@ class WindowsInput:
         mouse, keyboard = HOOK(self._mouse), HOOK(self._keyboard)
         handle = k.GetModuleHandleW(None)
         hooks = [u.SetWindowsHookExW(14, mouse, handle, 0), u.SetWindowsHookExW(13, keyboard, handle, 0)]
+        window = None
         try:
             if not all(hooks):
                 self.notify("input_error", "Windows không cấp quyền nhận chuột hoặc bàn phím.")
                 return
+            def display_message(hwnd, message, wparam, lparam):
+                if message in (0x007E, 0x0219):  # WM_DISPLAYCHANGE, WM_DEVICECHANGE
+                    self.portal.since = None
+                    previous = self.target_monitor
+                    self._apply_reconfig()
+                    if self.active and self.target_monitor != previous:
+                        self._exit()
+                    self.notify("display_change", None)
+                return u.DefWindowProcW(hwnd, message, wparam, lparam)
+
+            try:
+                window = HiddenWindow(display_message)
+            except OSError:
+                # Cursor movement still checks the current monitor configuration.
+                pass
             while not self.stop_requested.is_set() and u.GetMessageW(c.byref(msg), None, 0, 0) > 0:
                 if msg.message == 0x0113 and msg.wParam == self.portal_timer:
                     u.KillTimer(None, self.portal_timer)
@@ -462,6 +501,8 @@ class WindowsInput:
                 u.TranslateMessage(c.byref(msg))
                 u.DispatchMessageW(c.byref(msg))
         finally:
+            if window:
+                window.close()
             if self.portal_timer:
                 u.KillTimer(None, self.portal_timer)
             self._exit()

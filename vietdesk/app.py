@@ -4,6 +4,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import suppress
 from dataclasses import dataclass
 import os
+from pathlib import Path
 from queue import Empty, SimpleQueue
 import re
 import subprocess
@@ -11,14 +12,20 @@ import sys
 import threading
 import time
 import tkinter as tk
-from tkinter import ttk
+from tkinter import messagebox, ttk
 
 import qrcode
 
-from .adb import Adb, PAIRING, endpoint, qr_invitation
+from .adb import Adb, PAIRING, endpoint, qr_invitation, usb_profile_guid
+from .actions import AndroidActions
+from .dnd import DndGuard
+from .gestures import PORTAL_SPAN
+from .media_bridge import MediaBridge
+from .notifications import NotificationPoller, mask_otp
 from .runtime import runtime
 from .session import Session
-from . import settings
+from .telemetry import DeviceTelemetry, LowBatteryTracker, fetch_telemetry
+from . import desk_ui, preview, settings, theme
 
 
 @dataclass(frozen=True)
@@ -46,72 +53,72 @@ def describe_connection_stage(
     if connected and active:
         return (
             f"Đang điều khiển · {name}",
-            "#1d4ed8",
+            theme.SELECTED,
             "Chuột và bàn phím đang gửi sang điện thoại. Lắc nhanh chuột trái–phải hoặc bấm F12 để quay về laptop.",
         )
     if connected:
         if monitor_missing:
             return (
                 f"Đã kết nối · Tạm dừng cổng mép ({name})",
-                "#b45309",
+                theme.DANGER_BG,
                 "Màn hình đã chọn cho cổng mép vừa ngắt kết nối nên chuyển chuột tự tạm dừng. "
                 "Clipboard chung vẫn hoạt động. Hãy cắm lại màn hình ngoài hoặc chọn màn hình khác.",
             )
         if test_mode:
             return (
                 f"Đã kết nối · Đang thử cổng mép ({name})",
-                "#0f766e",
+                theme.SELECTED,
                 "Rê chuột chạm vào đoạn cổng mép để kiểm tra vị trí kích hoạt — chuột vẫn giữ nguyên ở Windows.",
             )
         if mouse_locked:
             return (
                 f"Đã kết nối · Khóa chuột ở laptop ({name})",
-                "#b45309",
+                theme.SOFT,
                 "Đã tạm khóa cổng mép để kéo cửa sổ, làm Excel hoặc chơi game. Clipboard chung vẫn hoạt động.",
             )
         return (
             f"Đã kết nối · Sẵn sàng ({name})",
-            "#15803d",
+            theme.SELECTED,
             "Đẩy chuột vào cổng mép đã chọn để sang điện thoại. Nếu sang điện thoại mà con trỏ không di chuyển "
             "trên Redmi/HyperOS, hãy bật thêm 'Gỡ lỗi USB (Cài đặt bảo mật)' trong Tùy chọn nhà phát triển.",
         )
     if session_failed and (current_model or has_saved):
         return (
             f"Đã ghép · Thiếu quyền điều khiển ({name})",
-            "#b45309",
+            theme.DANGER_BG,
             "Laptop đã thấy điện thoại nhưng chưa mở được kênh chuột/phím. Bước còn thiếu: mở khóa màn hình Redmi "
             "và bật cả 'Gỡ lỗi không dây' lẫn 'Gỡ lỗi USB (Cài đặt bảo mật)' trong Tùy chọn nhà phát triển, rồi bấm Dùng thiết bị này.",
         )
     if current_model:
         return (
             f"Đã ghép · Chờ bật điều khiển ({current_model})",
-            "#a16207",
+            theme.SOFT,
             "Đã xác nhận kết nối ADB với điện thoại nhưng phiên điều khiển chưa chạy. "
             "Bước còn thiếu: bấm nút 'Dùng thiết bị này' bên dưới để bật chuột, phím và clipboard chung.",
         )
     if paired_only:
         return (
             "Đã ghép · Chưa có cổng điều khiển",
-            "#a16207",
+            theme.SOFT,
             "Redmi đã báo Đã ghép nối, nhưng Wi-Fi chặn tự tìm cổng điều khiển. "
             "Bước còn thiếu: nhập địa chỉ IP:cổng ở trang chính Gỡ lỗi không dây (khác cổng ghép 6 số) vào ô 'IP:cổng kết nối' rồi bấm 'Kết nối thiết bị đã ghép'.",
         )
     if has_saved:
         return (
             f"Đã ghép ({saved_model}) · Chưa kết nối",
-            "#a16207",
+            theme.SOFT,
             f"Đã lưu ghép nối với {saved_model}, nhưng hiện chưa nối phiên Wi-Fi. "
             f"Bước còn thiếu: bật Gỡ lỗi không dây trên điện thoại (cùng mạng Wi-Fi) rồi bấm 'Kết nối lại {saved_model}'.",
         )
     if test_mode:
         return (
             "Chưa ghép nối · Đang thử cổng mép",
-            "#0f766e",
+            theme.SELECTED,
             "Đang thử đoạn mép kích hoạt ngay trên Windows. Chuột luôn giữ ở máy tính.",
         )
     return (
         "Chưa ghép nối",
-        "#475569",
+        theme.SOFT,
         "Mở Tùy chọn nhà phát triển → Gỡ lỗi không dây trên điện thoại, sau đó bấm 'Hiện QR ghép nối' để bắt đầu.",
     )
 
@@ -120,8 +127,15 @@ class App:
     def __init__(self, root):
         self.root = root
         self.root.title("VietDesk")
-        self.root.minsize(600, 680)
+        if sys.platform == "win32":
+            with suppress(tk.TclError):
+                root.iconbitmap(default=str(Path(__file__).with_name("vietdesk.ico")))
+        self.root.minsize(660, 480)
+        width = min(1090, max(660, root.winfo_screenwidth() - 90))
+        height = min(790, max(480, root.winfo_screenheight() - 110))
+        self.root.geometry(f"{width}x{height}")
         self.executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="vietdesk-setup")
+        self.bg_executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="vietdesk-bg")
         self.inbox = SimpleQueue()
         self.busy = False
         self.cancel = threading.Event()
@@ -132,6 +146,25 @@ class App:
         self.capture = None
         self.clip_sync = None
         self.preview_process = None
+        self.media = MediaBridge()
+        self.dnd_guard = DndGuard()
+        self.notif_poller = NotificationPoller()
+        self.low_batt_tracker = LowBatteryTracker()
+        self.telemetry = DeviceTelemetry()
+        self.telemetry_inflight = False
+        self.notif_inflight = False
+        self.next_telemetry_at = 0.0
+        self.next_notif_at = 0.0
+        self.latest_otp = ""
+        self.tray = None
+        self.shelf = None
+        self.web = None
+        self.web_dialog = None
+        self.camera_dialog = None
+        self.outage = None
+        self.region_selecting = False
+        self.pending = None
+        self.drag_offset = None
         self.generation = 0
         self.active = False
         self.quitting = False
@@ -149,7 +182,9 @@ class App:
         self.status = tk.StringVar(value="Sẵn sàng thiết lập kết nối với điện thoại.")
         self.stage_var = tk.StringVar()
         self.hint_var = tk.StringVar()
+        self.map_state = "Chưa kết nối"
         self.device_label = tk.StringVar(value="Chưa chọn thiết bị")
+        self.telemetry_var = tk.StringVar(value="")
         self.clip_state_var = tk.StringVar()
         self.side = tk.StringVar(value=initial_profile["side"])
         self.monitor_device = initial_profile["monitor"]
@@ -161,171 +196,166 @@ class App:
         self.clip_paused_var = tk.BooleanVar(value=False)
         self.mouse_locked_var = tk.BooleanVar(value=False)
         self.test_mode_var = tk.BooleanVar(value=False)
+        self.screen_off_var = tk.BooleanVar(value=False)
+        self.preview_audio_var = tk.BooleanVar(value=initial_profile["preview_audio"])
+        self.auto_dnd_var = tk.BooleanVar(value=initial_profile["auto_dnd"])
+        self.notif_sync_var = tk.BooleanVar(value=initial_profile["notif_sync"])
+        self.proximity_var = tk.BooleanVar(value=False)
 
+        theme.apply(root)
         self._layout()
         self._refresh_monitor_choices(preserve_saved=True)
         self.root.protocol("WM_DELETE_WINDOW", self.quit)
+        if sys.platform == "win32":
+            from .tray import WindowsTray
+
+            try:
+                self.tray = WindowsTray(self.show_window, self.tray_options, self.root.after_idle)
+                self.root.bind("<Unmap>", self._on_minimize, add="+")
+                self.tray.add_shortcut(0x53, self.copy_screenshot)
+                self.tray.add_shortcut(0x51, self.select_vietqr)
+                self.tray.add_shortcut(0x50, self.send_clipboard_image)
+                self.tray.add_shortcut(0x44, self.pull_latest_photo)
+                self.tray.add_shortcut(0x52, self.toggle_recording)
+            except OSError:
+                pass
         self.root.after(55, self._poll)
 
     def _layout(self):
-        self.root.columnconfigure(0, weight=1)
-        panel = ttk.Frame(self.root, padding=14)
-        panel.grid(sticky="nsew")
-        panel.columnconfigure(0, weight=1)
-
-        header = ttk.Frame(panel)
-        header.grid(sticky="ew")
-        header.columnconfigure(0, weight=1)
-        ttk.Label(header, text="VietDesk", font=("TkDefaultFont", 18, "bold")).grid(row=0, column=0, sticky="w")
-        self.stage_badge = tk.Label(
-            header, textvariable=self.stage_var, background="#475569", foreground="#ffffff",
-            padx=10, pady=4, font=("TkDefaultFont", 9, "bold"),
-        )
-        self.stage_badge.grid(row=0, column=1, sticky="e")
-        ttk.Label(panel, text="Chuột, bàn phím và Clipboard chung qua Wi-Fi nội bộ").grid(sticky="w", pady=(2, 6))
-
-        guide_box = ttk.LabelFrame(panel, text="Trạng thái & bước tiếp theo", padding=8)
-        guide_box.grid(sticky="ew", pady=(0, 8))
-        ttk.Label(guide_box, textvariable=self.device_label, font=("TkDefaultFont", 10, "bold")).grid(sticky="w")
-        ttk.Label(guide_box, textvariable=self.hint_var, wraplength=555).grid(sticky="w", pady=(3, 0))
-
-        actions = ttk.Frame(panel)
-        actions.grid(sticky="ew", pady=(0, 6))
-        self.remembered_button = ttk.Button(actions, text="Kết nối lại điện thoại", command=self.connect_saved)
-        self.remembered_button.pack(side="left")
-        self.confirm = ttk.Button(actions, text="Dùng thiết bị này", command=self.use_device)
-        self.confirm.pack(side="left", padx=6)
-        self.stop = ttk.Button(actions, text="Dừng phiên", command=self.stop_session)
-        self.stop.pack(side="left")
-        self.drawer = ttk.Button(actions, text="Ghép / đổi máy", command=self.toggle_pairing)
-        self.drawer.pack(side="right")
-
-        pairing = self.pairing = ttk.LabelFrame(panel, text="Ghép nối Gỡ lỗi không dây", padding=10)
-        pairing.grid(sticky="ew", pady=(0, 8))
-        pairing.columnconfigure(1, weight=1)
-        self.qr_button = ttk.Button(pairing, text="Hiện QR ghép nối", command=self.show_qr)
-        self.qr_button.grid(row=0, column=0, sticky="w")
-        self.cancel_button = ttk.Button(pairing, text="Hủy QR", command=self.cancel_qr, state="disabled")
-        self.cancel_button.grid(row=0, column=1, sticky="w", padx=8)
-        self.qr_display = ttk.Label(pairing, text="")
-        self.qr_display.grid(row=1, column=0, columnspan=2, pady=4)
-        self.qr_display.grid_remove()
-        ttk.Label(
-            pairing,
-            text="Quét QR trong Gỡ lỗi không dây, hoặc nhập địa chỉ/mã 6 số nếu Wi-Fi chặn tự tìm thiết bị.",
-            wraplength=530,
-        ).grid(row=2, column=0, columnspan=2, sticky="w", pady=(6, 4))
-        self.pair_address = self._entry(pairing, "IP:cổng ghép", 3)
-        self.pair_code = self._entry(pairing, "Mã sáu số", 4, show="•")
-        self.connect_address = self._entry(pairing, "IP:cổng kết nối", 5)
-        pair_btns = ttk.Frame(pairing)
-        pair_btns.grid(row=6, column=0, columnspan=2, sticky="w", pady=(6, 0))
-        self.pair_button = ttk.Button(pair_btns, text="Ghép bằng mã", command=self.pair_by_code)
-        self.pair_button.pack(side="left")
-        self.connect_button = ttk.Button(pair_btns, text="Kết nối thiết bị đã ghép", command=self.connect_known)
-        self.connect_button.pack(side="left", padx=6)
-        self.find_button = ttk.Button(pair_btns, text="Nhận điện thoại đang kết nối", command=self.find_connected)
-        self.find_button.pack(side="left")
-        if settings.active_guid(self.saved):
-            pairing.grid_remove()
-
-        clip_box = ttk.LabelFrame(panel, text="Clipboard chung hai chiều (Văn bản & Tiếng Việt)", padding=10)
-        if not self.wayland:
-            clip_box.grid(sticky="ew", pady=(0, 8))
-        clip_box.columnconfigure(0, weight=1)
-        toggles_row = ttk.Frame(clip_box)
-        toggles_row.grid(row=0, column=0, sticky="ew")
-        self.shared_clip_check = ttk.Checkbutton(
-            toggles_row,
-            text="Bật Clipboard chung cho điện thoại này",
-            variable=self.shared_clip_var,
-            command=self.on_clipboard_mode_changed,
-        )
-        self.shared_clip_check.pack(side="left")
-        self.pause_clip_check = ttk.Checkbutton(
-            toggles_row,
-            text="Tạm dừng khi chép OTP / mật khẩu",
-            variable=self.clip_paused_var,
-            command=self.on_clipboard_pause_changed,
-        )
-        self.pause_clip_check.pack(side="left", padx=(14, 0))
-        ttk.Label(clip_box, textvariable=self.clip_state_var, wraplength=545).grid(
-            row=1, column=0, sticky="w", pady=(5, 6)
-        )
-        manual_clip = ttk.Frame(clip_box)
-        manual_clip.grid(row=2, column=0, sticky="w")
-        self.send = ttk.Button(manual_clip, text="Gửi clipboard ngay", command=self.send_clipboard)
-        self.send.pack(side="left")
-        self.get = ttk.Button(manual_clip, text="Lấy clipboard từ Android", command=self.get_clipboard)
-        self.get.pack(side="left", padx=6)
-        self.compose_btn = ttk.Button(manual_clip, text="Soạn nhanh Tiếng Việt (F8)", command=self.open_compose)
-        self.compose_btn.pack(side="left")
-
-        portal = ttk.LabelFrame(panel, text="Vị trí đặt máy & Cổng mép màn hình", padding=10)
-        if not self.wayland:
-            portal.grid(sticky="ew", pady=(0, 8))
-        portal.columnconfigure(1, weight=1)
-
-        if sys.platform == "win32":
-            mon_row = ttk.Frame(portal)
-            mon_row.grid(row=0, column=0, columnspan=2, sticky="ew", pady=(0, 8))
-            ttk.Label(mon_row, text="Màn hình:").pack(side="left")
-            self.monitor_combo = ttk.Combobox(mon_row, textvariable=self.monitor_choice, state="readonly", width=36)
-            self.monitor_combo.pack(side="left", padx=6)
-            self.monitor_combo.bind("<<ComboboxSelected>>", self.on_monitor_selected)
-            self.refresh_mon_btn = ttk.Button(mon_row, text="Làm mới màn hình", command=self.refresh_monitors_clicked)
-            self.refresh_mon_btn.pack(side="left")
-
-        edge_row = ttk.Frame(portal)
-        edge_row.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(0, 6))
-        self.left = ttk.Radiobutton(edge_row, text="Đặt bên trái", variable=self.side, value="left",
-                                    command=self.on_layout_changed)
-        self.left.pack(side="left")
-        self.right = ttk.Radiobutton(edge_row, text="Đặt bên phải", variable=self.side, value="right",
-                                     command=self.on_layout_changed)
-        self.right.pack(side="left", padx=(10, 16))
-        self.lock_check = ttk.Checkbutton(
-            edge_row, text="Khóa chuột ở laptop", variable=self.mouse_locked_var, command=self.on_mouse_lock_changed
-        )
-        self.lock_check.pack(side="left")
-        if sys.platform == "win32":
-            self.test_check = ttk.Checkbutton(
-                edge_row, text="Thử cổng mép tại chỗ", variable=self.test_mode_var, command=self.on_test_mode_changed
-            )
-            self.test_check.pack(side="left", padx=(12, 0))
-        self.switch = ttk.Button(edge_row, text="Chuyển chuột thử", command=self.switch_input)
-        self.switch.pack(side="right")
-
-        self.portal_map = tk.Canvas(portal, height=74, width=156, background="#edf2f8", highlightthickness=0)
-        self.portal_map.grid(row=2, column=0, rowspan=3, padx=(0, 10))
-        self.portal_slider = ttk.Scale(portal, from_=10, to=40, variable=self.portal_top, command=self._on_slider_drag)
-        self.portal_slider.grid(row=2, column=1, sticky="ew")
-        self.portal_label = ttk.Label(portal)
-        self.portal_label.grid(row=3, column=1, sticky="w")
-        self.resistance = ttk.Scale(portal, from_=80, to=300, variable=self.portal_delay, command=self._on_slider_drag)
-        self.resistance.grid(row=4, column=1, sticky="ew")
-        self.draw_portal()
-
-        help_text = (
-            "Wayland dùng cửa sổ điều khiển scrcpy. Clipboard thủ công: Alt+C và Alt+V."
-            if self.wayland
-            else "Lắc nhanh chuột trái–phải hoặc F12 để quay về laptop · Nút hông chuột: Quay lại / Đa nhiệm."
-        )
-        ttk.Label(panel, text=help_text, wraplength=565).grid(sticky="w")
-        ttk.Separator(panel).grid(sticky="ew", pady=6)
-        ttk.Label(panel, textvariable=self.status, wraplength=565).grid(sticky="w")
+        desk_ui.build(self)
         self._update()
 
+    def _scroll(self, event):
+        if event.widget.winfo_toplevel() is not self.root or isinstance(event.widget, ttk.Combobox):
+            return
+        if event.num in (4, 5):
+            steps = -1 if event.num == 4 else 1
+        else:
+            steps = -int(event.delta / 120)
+        if steps:
+            self.viewport.yview_scroll(steps, "units")
+
+    def show_window(self):
+        if not self.quitting:
+            self.root.deiconify()
+            self.root.lift()
+
+    def _on_minimize(self, event):
+        if event.widget is self.root and self.tray and self.root.state() == "iconic":
+            self.root.withdraw()
+
+    def _proximity_changed(self):
+        self.outage = None
+        if self.proximity_var.get():
+            self.status.set("Đã bật tự khóa khi mất phiên điện thoại liên tục 30 giây.")
+
+    def _check_outage(self):
+        if self.outage is None or not self.proximity_var.get() or self.quitting:
+            return
+        if self.session or self.preview_process:
+            self.outage = None
+            return
+        outage = self.outage
+        start, adb, serial = outage
+
+        def probe():
+            try:
+                adb.run("shell", "true", serial=serial, timeout=2.5)
+            except (RuntimeError, OSError, subprocess.TimeoutExpired):
+                return False
+            return True
+
+        if self.busy:
+            self.root.after(3500, self._check_outage)
+            return
+
+        def done(reachable):
+            if self.outage is not outage:
+                return
+            if reachable:
+                self.outage = None
+            elif time.monotonic() - start >= 30:
+                self.outage = None
+                import ctypes
+
+                if not ctypes.windll.user32.LockWorkStation():
+                    self.status.set("Windows không khóa được phiên làm việc.")
+            else:
+                self.root.after(3500, self._check_outage)
+
+        future = self.executor.submit(probe)
+        future.add_done_callback(lambda result: self.inbox.put(("task_untracked", (done, result))))
+
+    def tray_options(self):
+        connected = bool(self.session or self.preview_process)
+        media = getattr(self, "media", None)
+        latest_otp = getattr(self, "latest_otp", "")
+        items = [
+            ("Mở VietDesk", self.show_window),
+            (("Đóng màn hình điện thoại" if self.preview_process else "Hiện màn hình điện thoại"),
+             self.toggle_preview if self.current and not self.busy else None),
+        ]
+        if media is not None:
+            items.append((
+                "Tắt âm thanh ĐT trên PC" if media.is_audio_running() else "Nghe âm thanh ĐT trên PC",
+                self.toggle_audio_bridge if self.current and not self.busy else None,
+            ))
+            items.append((
+                "Dừng quay màn hình ĐT" if media.is_recording() else "Quay màn hình ĐT (Ctrl+Alt+R)",
+                self.toggle_recording if self.current and not self.busy else None,
+            ))
+            items.append((
+                "Lấy ảnh mới nhất từ ĐT (Ctrl+Alt+D)",
+                self.pull_latest_photo if self.current and not self.busy else None,
+            ))
+        if latest_otp:
+            items.append((f"Chép mã OTP vừa nhận ({mask_otp(latest_otp)})", self.copy_latest_otp))
+        items.extend([
+            ("Mở khóa chuột ở laptop" if self.mouse_locked_var.get() else "Khóa chuột ở laptop",
+             lambda: self._toggle_setting(self.mouse_locked_var, self.on_mouse_lock_changed)),
+            ("Tiếp tục Clipboard chung" if self.clip_paused_var.get() else "Tạm dừng Clipboard chung",
+             (lambda: self._toggle_setting(self.clip_paused_var, self.on_clipboard_pause_changed))
+             if self.shared_clip_var.get() and not self.busy else None),
+            ("Ngắt kết nối", self.stop_session if connected and not self.busy else None),
+            ("Thoát hẳn", self.quit),
+        ])
+        return items
+
+    @staticmethod
+    def _toggle_setting(variable, handler):
+        variable.set(not variable.get())
+        handler()
+
+    def _start_portal_drag(self, event):
+        if not self.busy and "phone" in self.portal_map.gettags("current"):
+            self.drag_offset = event.y - (desk_ui.MAP_TOP + desk_ui.MAP_HEIGHT * self.portal_top.get() / 100)
+
+    def _drag_portal(self, event):
+        if self.drag_offset is None:
+            return
+        self.side.set("left" if event.x < self.portal_map.winfo_width() / 2 else "right")
+        position = (event.y - self.drag_offset - desk_ui.MAP_TOP) * 100 / desk_ui.MAP_HEIGHT
+        self.portal_top.set(max(5, min(70, round(position))))
+        self.draw_portal()
+        self._push_capture_config()
+
+    def _end_portal_drag(self, _event):
+        if self.drag_offset is not None:
+            self.drag_offset = None
+            self.on_layout_changed()
+
     def _target_guid(self):
-        if self.current and settings.valid_guid(self.current.guid):
+        if self.current:
             return self.current.guid
         return settings.active_guid(self.saved)
 
-    def _persist_current_preferences(self):
+    def _persist_current_preferences(self, last_endpoint=None):
         guid = self._target_guid()
         if not settings.valid_guid(guid):
             return
-        model = self.current.model if self.current else settings.get_profile(self.saved, guid)["model"]
+        existing = settings.get_profile(self.saved, guid)
+        model = self.current.model if self.current else existing["model"]
+        endpoint_val = existing.get("last_endpoint", "") if last_endpoint is None else last_endpoint
         self.saved = settings.update_profile(
             self.saved,
             guid,
@@ -335,18 +365,25 @@ class App:
             portal_top=round(self.portal_top.get()),
             portal_delay=round(self.portal_delay.get()),
             shared_clipboard=bool(self.shared_clip_var.get()),
+            preview_audio=bool(self.preview_audio_var.get()),
+            auto_dnd=bool(self.auto_dnd_var.get()),
+            notif_sync=bool(self.notif_sync_var.get()),
+            last_endpoint=endpoint_val,
         )
         with suppress(OSError):
             settings.write(self.saved)
 
     def _apply_saved_profile(self, guid):
-        if not settings.valid_guid(guid):
-            return
-        profile = settings.get_profile(self.saved, guid)
+        profile = settings.get_profile(self.saved, guid) if settings.valid_guid(guid) else settings.DEFAULT_PROFILE
         self.side.set(profile["side"])
         self.portal_top.set(profile["portal_top"])
         self.portal_delay.set(profile["portal_delay"])
         self.shared_clip_var.set(profile["shared_clipboard"])
+        self.preview_audio_var.set(profile.get("preview_audio", False))
+        self.auto_dnd_var.set(profile.get("auto_dnd", False))
+        self.notif_sync_var.set(profile.get("notif_sync", False))
+        if not profile["shared_clipboard"]:
+            self.clip_paused_var.set(False)
         self.monitor_device = profile["monitor"]
         self._refresh_monitor_choices(preserve_saved=True)
         self.draw_portal()
@@ -542,9 +579,14 @@ class App:
             self.status.set(status_message)
             return
         # Keep pointer safely on Windows while reconfiguring scrcpy's clipboard_autosync mode.
-        if self.capture and self.active:
-            self.capture.switch()
         old_session = self.session
+        if self.capture:
+            if sys.platform == "win32":
+                old_session.post("release")
+                self.capture.set_session(None)
+                self.active = False
+            elif self.active:
+                self.capture.switch()
         old_session.set_clipboard_paused(True)
         if self.clip_sync:
             self.clip_sync.set_paused(True)
@@ -559,10 +601,21 @@ class App:
             _, server, _ = runtime()
             old_session.close()
             new_session = Session(self.adb, serial, server, notify, clipboard_autosync=want_autosync)
-            new_session.start()
+            try:
+                new_session.start()
+            except (RuntimeError, OSError, subprocess.TimeoutExpired) as error:
+                return error
             return new_session
 
         def done(new_session):
+            if isinstance(new_session, Exception):
+                session, window = self._forget_running()
+                self.executor.submit(self._close_running, session, window)
+                self.session_failed = True
+                raise new_session
+            if generation != self.generation or new_session.closed.is_set():
+                self.executor.submit(new_session.close)
+                return
             self.session = new_session
             if self.capture:
                 self.capture.notify = notify
@@ -572,36 +625,73 @@ class App:
             hud_state = "paused" if self.clip_paused_var.get() else ("locked" if self.mouse_locked_var.get() else "ready")
             self._show_hud(hud_state, status_message)
 
-        self._submit(work, done)
+        self._submit(work, done, lambda result: result.close() if isinstance(result, Session) else None)
 
     def toggle_pairing(self):
-        if self.pairing.winfo_ismapped():
+        if self.pairing.winfo_manager():
             self.pairing.grid_remove()
         else:
-            self.pairing.grid()
+            self._open_pairing()
+
+    def _open_pairing(self):
+        self.pairing.grid()
+        self.pair_tabs.select(0)
+        self.viewport.yview_moveto(0)
+        self.qr_button.focus_set()
+
+    def _show_pair_recovery(self):
+        self.pairing.grid()
+        self.pair_tabs.select(self.pair_recovery)
+        self.viewport.yview_moveto(0)
+        self.connect_address.focus_set()
 
     def draw_portal(self, *_):
         c = self.portal_map
+        c.configure(background=theme.SURFACE)
         c.delete("all")
+        width = max(300, c.winfo_width())
+        desk_ui.rounded_box(c, 0, 0, width - 1, 227, 13, fill=theme.BACKGROUND, outline=theme.OUTLINE)
+        for x in range(14, width - 10, 16):
+            for y in range(14, 219, 16):
+                c.create_line(x, y, x + 1, y + 1, fill=theme.OUTLINE)
         left = self.side.get() == "left"
-        x0, x1 = (42, 148) if left else (8, 114)
-        c.create_rectangle(x0, 7, x1, 66, fill="#ffffff", outline="#91a4be")
-        c.create_text((x0 + x1) / 2, 36, text="Windows", fill="#17253a")
+        center = width // 2
+        half = min(137, (width - 152) // 2)
+        x0, x1 = center - half, center + half
+        top, bottom = desk_ui.MAP_TOP, desk_ui.MAP_TOP + desk_ui.MAP_HEIGHT
+        desk_ui.rounded_box(c, x0, top, x1, bottom, 10, fill=theme.SOFT, outline=theme.OUTLINE, width=2)
+        desk_ui.rounded_box(c, x0 - 8, bottom, x1 + 8, bottom + 7, 3, fill=theme.OUTLINE, outline="")
+        c.create_text(center, top + 49, text="Laptop", fill=theme.TEXT, font=("TkDefaultFont", 12, "bold"))
+        c.create_text(center, top + 70, text="Màn hình máy tính", fill=theme.MUTED)
         start = round(self.portal_top.get())
-        y = 7 + 59 * start / 100
-        end = y + 59 * 0.55
+        y = top + desk_ui.MAP_HEIGHT * start / 100
+        end = y + desk_ui.MAP_HEIGHT * PORTAL_SPAN
         edge = x0 if left else x1
-        bar_color = "#eab308" if self.probe_highlight == "triggered" else (
-            "#94a3b8" if self.mouse_locked_var.get() or self.monitor_missing else "#16a34a"
-        )
-        c.create_line(edge, y, edge, end, width=4, fill=bar_color)
-        x = 8 if left else 122
-        phone_fill = "#64748b" if self.monitor_missing else "#2563eb"
-        c.create_rectangle(x, y, x + 26, end, fill=phone_fill, outline="")
-        c.create_text(x + 13, (y + end) / 2, text="ĐT", fill="#ffffff", font=("TkDefaultFont", 8, "bold"))
-        self.portal_label.configure(
-            text=f"Đoạn mép {start}%–{start + 55}% · giữ mép {round(self.portal_delay.get())} ms (2 góc trên/dưới an toàn)"
-        )
+        bar_color = theme.ACCENT
+        if self.probe_highlight == "triggered":
+            bar_color = theme.TEXT
+        elif self.mouse_locked_var.get() or self.monitor_missing or self.preview_process:
+            bar_color = theme.MUTED
+        middle = (y + end) / 2
+        x = edge - 70 if left else edge + 18
+        c.create_line(edge, middle, x + 26, middle, dash=(3, 3), fill=bar_color, width=2)
+        c.create_line(edge, y, edge, end, width=7, capstyle=tk.ROUND, fill=bar_color)
+        desk_ui.rounded_box(c, x, middle - 42, x + 52, middle + 42, 9, fill=theme.SELECTED,
+                            outline=theme.OUTLINE, width=2, tags="phone")
+        c.create_line(x + 19, middle - 35, x + 33, middle - 35, fill=theme.ACCENT, tags="phone")
+        c.create_text(x + 26, middle, text="Android", fill=theme.TEXT,
+                      font=("TkDefaultFont", 8, "bold"), tags="phone")
+        text = f"Vạch xanh · {start}%–{start + round(PORTAL_SPAN * 100)}%"
+        c.create_text(12, 17, text=text, fill=theme.MUTED, anchor="w")
+        status = c.create_text(width - 15, 17, text=self.map_state, fill=theme.ACCENT, anchor="e",
+                               font=("TkDefaultFont", 9, "bold"))
+        left, top, right, bottom = c.bbox(status)
+        pill = desk_ui.rounded_box(c, left - 7, top - 3, right + 7, bottom + 3, 8,
+                                   fill=theme.SELECTED, outline="")
+        c.tag_lower(pill, status)
+        c.create_text(center, 214, text="Kéo điện thoại để đổi vị trí", fill=theme.MUTED)
+        self.portal_label.configure(text=text)
+        self.delay_label.configure(text=f"{round(self.portal_delay.get())} ms")
 
     @staticmethod
     def _entry(panel, label, row, **options):
@@ -611,7 +701,7 @@ class App:
         return entry
 
     def _update(self):
-        connected = bool(self.session or self.preview_process)
+        connected = bool((self.session and not self.session.closed.is_set()) or self.preview_process)
         saved_guid = settings.active_guid(self.saved)
         has_saved = settings.valid_guid(saved_guid)
         saved_profile = settings.get_profile(self.saved, saved_guid) if has_saved else settings.DEFAULT_PROFILE
@@ -630,31 +720,45 @@ class App:
             monitor_missing=self.monitor_missing,
             test_mode=bool(self.test_mode_var.get()),
         )
-        self.stage_var.set(stage_text)
-        self.stage_badge.configure(background=badge_color)
+        self.stage_var.set(stage_text.split(" · ", 1)[0].split(" (", 1)[0])
+        badge_text = {theme.SELECTED: theme.ACCENT, theme.DANGER_BG: theme.DANGER}.get(badge_color, theme.MUTED)
+        self.stage_badge.configure(background=badge_color, foreground=badge_text)
+        self.map_state = "Chuột đang ở điện thoại" if self.active else (
+            "Chuột đang ở laptop" if connected else "Chưa kết nối"
+        )
         self.hint_var.set(hint_text)
 
         if self.current:
-            self.device_label.set(f"{self.current.model} · {self.current.serial}")
+            self.device_label.set(self.current.model)
         elif has_saved:
-            self.device_label.set(f"Thiết bị đã nhớ: {saved_model} (tự tìm lại cổng mới qua Wi-Fi)")
+            self.device_label.set(f"Thiết bị đã nhớ · {saved_model}")
         else:
             self.device_label.set("Chưa có điện thoại nào được ghép nối")
 
-        if not self.shared_clip_var.get():
-            self.clip_state_var.set("Chế độ thủ công: chỉ truyền văn bản khi bấm nút hoặc Ctrl+Alt+C / V.")
-        elif self.clip_paused_var.get():
-            self.clip_state_var.set("Đang TẠM DỪNG Clipboard chung — an toàn để sao chép mã OTP hoặc mật khẩu.")
-        elif connected:
-            self.clip_state_var.set(
-                "Đang BẬT Clipboard chung: cứ Ctrl+C trên laptop hoặc Sao chép trên điện thoại là bên kia nhận văn bản."
-            )
+        badge = self.telemetry.badge_text() if connected else ""
+        self.telemetry_var.set(badge)
+        low_battery = connected and (self.telemetry.battery_percent is not None
+                                     and self.telemetry.battery_percent < 15)
+        self.telemetry_label.configure(style="Danger.Card.TLabel" if low_battery else "Muted.Card.TLabel")
+        if badge:
+            self.telemetry_label.pack(fill="x", before=self.device_hint_label)
         else:
-            self.clip_state_var.set(
-                "Đã bật sẵn cho điện thoại này: ngay khi kết nối, sao chép văn bản ở một bên sẽ cập nhật bên kia."
-            )
+            self.telemetry_label.pack_forget()
+        if self.tray:
+            tip = f"VietDesk · {self.current.model}" + (f" ({badge})" if badge else "") if (connected and self.current) else "VietDesk"
+            with suppress(OSError):
+                self.tray.update_tooltip(tip)
 
-        for widget in (self.qr_button, self.pair_button, self.connect_button, self.find_button):
+        if self.clip_paused_var.get():
+            self.clip_state_var.set("Đang tạm dừng chia sẻ.")
+        elif not self.shared_clip_var.get():
+            self.clip_state_var.set("Dùng các nút bên dưới để gửi hoặc lấy văn bản.")
+        elif self.session and not self.session.closed.is_set():
+            self.clip_state_var.set("Sao chép ở một máy, dán ở máy kia.")
+        else:
+            self.clip_state_var.set("Chia sẻ tự động khi điện thoại kết nối.")
+
+        for widget in (self.qr_button, self.pair_button, self.connect_button, self.find_button, self.usb_bridge_button):
             widget.configure(state="disabled" if self.busy or connected else "normal")
         for widget in (self.left, self.right, self.portal_slider, self.resistance, self.lock_check):
             widget.configure(state="disabled" if self.busy else "normal")
@@ -662,6 +766,8 @@ class App:
             self.monitor_combo.configure(state="disabled" if self.busy else "readonly")
             self.refresh_mon_btn.configure(state="disabled" if self.busy else "normal")
             self.test_check.configure(state="disabled" if self.busy else "normal")
+            self.notif_sync_check.configure(state="disabled" if self.busy else "normal")
+        self.auto_dnd_check.configure(state="disabled" if self.busy else "normal")
 
         self.shared_clip_check.configure(state="disabled" if self.busy else "normal")
         self.pause_clip_check.configure(
@@ -673,24 +779,90 @@ class App:
         )
         self.confirm.configure(state="normal" if self.current and not connected and not self.busy else "disabled")
         can_manual_switch = bool(
-            self.capture and connected and not self.test_mode_var.get()
+            self.capture and connected and not self.preview_process and not self.busy and not self.test_mode_var.get()
             and not self.mouse_locked_var.get() and not self.monitor_missing
         )
-        self.switch.configure(state="normal" if can_manual_switch else "disabled")
-        self.switch.configure(text="Trả chuột về laptop" if self.active else "Chuyển chuột thử")
+        switch_command = self.switch_input
+        switch_text = "Đưa chuột về laptop" if self.active else "Chuyển sang điện thoại"
+        if self.active:
+            help_text = "Chuột đang ở điện thoại. Nhấn F12 hoặc lắc chuột để về laptop."
+        elif self.preview_process:
+            help_text = "Đóng cửa sổ điện thoại để tiếp tục chuyển chuột qua mép."
+        elif self.monitor_missing:
+            help_text = "Mở Cài đặt để chọn màn hình đang kết nối."
+        elif self.test_mode_var.get():
+            help_text = "Chạm vạch trên mép màn hình để thử. Chuột vẫn ở laptop."
+        elif self.mouse_locked_var.get():
+            help_text = "Chuột đang được giữ ở laptop. Mở khóa để chuyển sang điện thoại."
+            if connected and not self.busy:
+                can_manual_switch = True
+                switch_text = "Mở khóa chuột"
+                switch_command = self.lock_check.invoke
+        elif connected:
+            help_text = "Chuột đang ở laptop. Bấm nút hoặc giữ chuột trên mép đã chọn."
+        else:
+            help_text = "Kết nối điện thoại để dùng chuột và bàn phím."
+            if not self.busy:
+                can_manual_switch = True
+                if self.current:
+                    switch_text, switch_command = "Dùng thiết bị này", self.use_device
+                elif has_saved:
+                    switch_text, switch_command = "Kết nối lại", self.connect_saved
+                else:
+                    switch_text, switch_command = "Ghép điện thoại", self._open_pairing
+        self.portal_help.set(help_text)
+        self.handoff_command = switch_command
+        self.switch.configure(
+            state="normal" if can_manual_switch else "disabled",
+            text=switch_text,
+        )
         self.stop.configure(state="normal" if connected and not self.busy else "disabled")
+        primary = self.stop if connected else self.confirm if self.current else self.remembered_button if has_saved else None
+        for button in (self.remembered_button, self.confirm, self.stop):
+            if button is not primary:
+                button.surface.pack_forget()
+            elif not button.surface.winfo_manager():
+                order = {"before": self.otp_button} if self.otp_button.winfo_manager() else {}
+                button.surface.pack(anchor="w", pady=(8, 0), **order)
+        can_media = bool(self.current and self.adb and not self.busy)
+        for button in self.android_tools:
+            button.configure(state="normal" if can_media else "disabled")
+        self.preview_button.configure(
+            text="Đóng màn hình điện thoại" if self.preview_process else "Xem điện thoại",
+            state="normal" if can_media else "disabled",
+        )
+        self.audio_button.configure(
+            text="Tắt âm thanh điện thoại" if self.media.is_audio_running() else "Nghe âm thanh điện thoại",
+            state="normal" if can_media else "disabled",
+        )
+        self.record_button.configure(
+            text="Dừng quay màn hình" if self.media.is_recording() else "Quay màn hình điện thoại",
+            state="normal" if can_media else "disabled",
+        )
+        self.camera_button.configure(
+            text="Đóng camera điện thoại" if self.media.is_camera_running() else "Camera / Webcam",
+            state="normal" if can_media else "disabled",
+        )
+        if self.latest_otp:
+            self.otp_button.configure(text=f"🔑 Chép OTP ({mask_otp(self.latest_otp)})")
+            if not self.otp_button.winfo_manager():
+                self.otp_button.pack(anchor="w", pady=(7, 0))
+        elif self.otp_button.winfo_manager():
+            self.otp_button.pack_forget()
         can_clip_io = bool(self.session and not self.busy and not self.clip_paused_var.get())
         self.send.configure(state="normal" if can_clip_io else "disabled")
         self.get.configure(state="normal" if can_clip_io and not self._effective_autosync() else "disabled")
         self.compose_btn.configure(state="normal" if self.session and not self.busy else "disabled")
         self.draw_portal()
 
-    def _submit(self, work, done):
+    def _submit(self, work, done, discard=None):
         if self.busy or self.quitting:
             return
         self.busy = True
         self._update()
         future = self.executor.submit(work)
+        # Clean up a native process if the window closes before its result reaches Tk.
+        self.pending = (future, discard)
         future.add_done_callback(lambda completed: self.inbox.put(("task", (done, completed))))
 
     def _write_laptop_clipboard(self, text):
@@ -711,9 +883,11 @@ class App:
                 event, value = self.inbox.get_nowait()
             except Empty:
                 break
-            if event == "task":
+            if event in ("task", "task_untracked"):
                 done, future = value
-                self.busy = False
+                if event == "task":
+                    self.busy = False
+                    self.pending = None
                 try:
                     done(future.result())
                 except (RuntimeError, OSError, ValueError, ImportError, subprocess.TimeoutExpired) as error:
@@ -721,6 +895,29 @@ class App:
                     if self.qr:
                         self._hide_qr()
                 self._update()
+                continue
+            if event == "web_command":
+                self._handle_web_command(*value)
+                continue
+            if event == "bg_telemetry":
+                self.telemetry_inflight = False
+                gen, info = value
+                if gen == self.generation and info is not None:
+                    self.telemetry = info
+                    if self.low_batt_tracker.should_warn(info):
+                        msg = f"Pin điện thoại còn {info.battery_percent}% (chưa cắm sạc)."
+                        self.status.set(msg)
+                        if self.tray:
+                            with suppress(OSError):
+                                self.tray.notify_balloon("VietDesk · Cảnh báo pin yếu", msg)
+                    self._update()
+                continue
+            if event == "bg_notifs":
+                self.notif_inflight = False
+                gen, payload = value
+                if gen == self.generation and payload is not None:
+                    self._apply_polled_notifications(*payload)
+                    self._update()
                 continue
             generation, detail = value
             if generation != self.generation:
@@ -744,6 +941,8 @@ class App:
                 else:
                     self.status.set("Đã nhận lại màn hình của cổng mép. Chuyển chuột qua mép hoạt động trở lại.")
                     self._show_hud("locked" if self.mouse_locked_var.get() else "ready", "Đã khôi phục màn hình cổng mép")
+            elif event == "display_change":
+                self._refresh_monitor_choices(preserve_saved=True)
             elif event == "portal_probe":
                 self.probe_highlight = detail
                 if detail == "triggered":
@@ -769,6 +968,16 @@ class App:
                 self.send_clipboard()
             elif event == "get_clipboard":
                 self.get_clipboard()
+            elif event == "screenshot":
+                self.copy_screenshot()
+            elif event == "select_vietqr":
+                self.select_vietqr()
+            elif event == "send_clipboard_image":
+                self.send_clipboard_image()
+            elif event == "pull_latest_photo":
+                self.pull_latest_photo()
+            elif event == "toggle_record":
+                self.toggle_recording()
             elif event == "clipboard":
                 if detail:
                     self._write_laptop_clipboard(detail)
@@ -779,7 +988,13 @@ class App:
                     self.status.set("Android không trả về văn bản. Clipboard laptop vẫn như cũ.")
             elif event == "lost":
                 self.status.set(detail)
-                self._forget_running()
+                self.generation += 1
+                session, window = self._forget_running()
+                if window:
+                    self.executor.submit(self._close_running, None, window)
+                if session and sys.platform == "win32" and self.proximity_var.get():
+                    self.outage = (time.monotonic(), session.adb, session.serial)
+                    self.root.after(3500, self._check_outage)
                 self._show_hud("lost", "Mất Wi-Fi · Chuột đã về laptop")
             elif event == "input_error":
                 if self.capture:
@@ -792,10 +1007,17 @@ class App:
                     self._show_hud("android", detail)
             self._update()
         if self.preview_process and self.preview_process.poll() is not None:
+            code = self.preview_process.returncode
             self.preview_process = None
-            self.status.set("Cửa sổ điều khiển scrcpy đã đóng.")
+            self._pause_portal_for_preview(False)
+            self.status.set("Cửa sổ màn hình điện thoại đã đóng."
+                            if not code else f"scrcpy đã kết thúc (mã {code}). Kiểm tra kết nối với điện thoại.")
             self._update()
-        self.root.after(35 if self.active else 80, self._poll)
+        if self.web and self.web.expired():
+            self.close_web_companion()
+            self.status.set("Phiên Phụ kiện Web đã hết hạn.")
+        self._tick_background_monitors()
+        self.root.after(30 if self.web else 35 if self.active else 80, self._poll)
 
     def _clear_probe_highlight(self):
         self.probe_highlight = None
@@ -820,9 +1042,11 @@ class App:
         self.session_failed = False
         if device:
             self.paired_only = False
-            if settings.valid_guid(device.guid):
-                self._apply_saved_profile(device.guid)
+            self._apply_saved_profile(device.guid)
             self.status.set("Đã nhận ra điện thoại. Bấm 'Dùng thiết bị này' để bắt đầu điều khiển và dùng Clipboard chung.")
+            self.pairing.grid_remove()
+            self.show_desk_page("device")
+            self.root.after_idle(self.confirm.focus_set)
         elif self.cancel.is_set():
             self.paired_only = False
             self.status.set("Đã hủy phiên QR. Bạn có thể quét lại hoặc nhập mã sáu số.")
@@ -832,8 +1056,7 @@ class App:
                 self.saved = settings.update_profile(self.saved, paired_guid)
                 with suppress(OSError):
                     settings.write(self.saved)
-            self.pairing.grid()
-            self.connect_address.focus_set()
+            self._show_pair_recovery()
             self.status.set(
                 "Đã ghép nối thành công, nhưng chưa tự thấy cổng điều khiển. "
                 "Hãy điền ô 'IP:cổng kết nối' từ trang chính Gỡ lỗi không dây."
@@ -847,7 +1070,9 @@ class App:
         while guid and time.monotonic() < until and not self.cancel.is_set():
             serial = adb.resolve(guid)
             if serial:
-                return self._device(adb, serial, fallback_guid=guid)
+                device = self._device(adb, serial, fallback_guid=guid)
+                if device.guid == guid:
+                    return device
             self.cancel.wait(0.4)
         return None
 
@@ -867,15 +1092,24 @@ class App:
             return
         self._apply_saved_profile(guid)
         self.cancel.clear()
-        model = settings.get_profile(self.saved, guid)["model"]
+        profile = settings.get_profile(self.saved, guid)
+        model = profile["model"]
+        last_endpoint = profile.get("last_endpoint", "")
         self.status.set(f"Đang tìm lại {model} trên mạng Wi-Fi nội bộ (kể cả khi IP hoặc cổng đã đổi)…")
 
         def work():
-            return self._resolve(self._start_adb(), guid, time.monotonic() + 7)
+            adb = self._start_adb()
+            found = self._resolve(adb, guid, time.monotonic() + 6)
+            if found:
+                return found
+            if last_endpoint:
+                with suppress(ValueError, RuntimeError, subprocess.TimeoutExpired):
+                    return self._device(adb, adb.connect(last_endpoint), fallback_guid=guid)
+            return None
 
         def done(device):
             if not device or (device.guid and device.guid != guid):
-                self.pairing.grid()
+                self._show_pair_recovery()
                 self.status.set(
                     f"Chưa tìm thấy {model} trên Wi-Fi. Hãy mở Gỡ lỗi không dây trên điện thoại hoặc nhập 'IP:cổng kết nối'."
                 )
@@ -885,14 +1119,18 @@ class App:
 
         self._submit(work, done)
 
-    def show_qr(self):
-        name, password, data = qr_invitation()
+    @staticmethod
+    def qr_image(data):
         qr = qrcode.QRCode(box_size=1, border=4)
         qr.add_data(data)
         lines = qr.get_matrix()
         image = tk.PhotoImage(width=len(lines), height=len(lines))
         image.put(" ".join("{" + " ".join("#000000" if value else "#ffffff" for value in row) + "}" for row in lines))
-        self.qr = image.zoom(4)
+        return image.zoom(4)
+
+    def show_qr(self):
+        name, password, data = qr_invitation()
+        self.qr = self.qr_image(data)
         self.qr_display.configure(image=self.qr)
         self.qr_display.grid()
         self.cancel_button.configure(state="normal")
@@ -966,7 +1204,10 @@ class App:
                 if verified:
                     return guid, verified
             if direct and direct.split(":")[0] == address.split(":")[0]:
-                return guid or "paired", self._device(adb, adb.connect(direct), fallback_guid=guid or "")
+                device = self._device(adb, adb.connect(direct))
+                if guid and device.guid and guid != device.guid:
+                    raise RuntimeError("Cổng kết nối thuộc điện thoại khác với thiết bị vừa ghép.")
+                return guid or "paired", device
             return guid or "paired", self._resolve(adb, guid, time.monotonic() + 6)
 
         self._submit(work, self._show_pairing_result)
@@ -1031,6 +1272,7 @@ class App:
     def use_device(self):
         if not self.current or self.busy:
             return
+        self.outage = None
         if self.test_mode_var.get():
             self.test_mode_var.set(False)
         if self.capture:
@@ -1055,12 +1297,12 @@ class App:
                     "SCRCPY_SERVER_PATH": str(server),
                 }
                 clip_flag = "--clipboard-autosync" if want_autosync else "--no-clipboard-autosync"
-                self.preview_process = subprocess.Popen(
+                window = subprocess.Popen(
                     [str(scrcpy), "--serial=" + serial, "--no-video", "--no-audio", "--mouse=uhid",
                      "--keyboard=uhid", clip_flag, "--window-title=VietDesk - Android"],
                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env,
                 )
-                return None
+                return None, None, window
             if sys.platform == "win32":
                 from .win_input import WindowsInput as Capture
             else:
@@ -1068,19 +1310,23 @@ class App:
             session = Session(self.adb, serial, server, notify, clipboard_autosync=want_autosync)
             try:
                 session.start()
-            except Exception:
-                self.session_failed = True
-                raise
-            self.session = session
-            return Capture
+            except (RuntimeError, OSError, subprocess.TimeoutExpired) as error:
+                return error
+            return session, Capture, None
 
-        def done(controller):
+        def done(result):
+            if isinstance(result, Exception):
+                self.session_failed = True
+                raise result
+            session, controller, window = result
+            if generation != self.generation or (session and session.closed.is_set()):
+                self.executor.submit(self._close_running, session, window)
+                self.status.set("Android vừa ngắt phiên ngay sau khi mở. Hãy kiểm tra lại kết nối rồi thử lại.")
+                return
+            self.session, self.preview_process = session, window
             self.session_failed = False
             self.paired_only = False
             if controller:
-                if not self.session or self.session.closed.is_set():
-                    self.status.set("Android vừa ngắt phiên ngay sau khi mở. Hãy kiểm tra lại kết nối rồi thử lại.")
-                    return
                 self.capture = controller(
                     self.session,
                     side,
@@ -1092,8 +1338,15 @@ class App:
                     test_mode=False,
                 )
             self._sync_local_clipboard_watcher()
+            self.notif_poller.reset()
+            self.low_batt_tracker.reset()
+            self.next_telemetry_at = 0.0
+            self.next_notif_at = time.monotonic() + 1.5
             if settings.valid_guid(self.current.guid):
-                self._persist_current_preferences()
+                ep = ""
+                with suppress(ValueError):
+                    ep = endpoint(self.current.serial)
+                self._persist_current_preferences(last_endpoint=ep if ep else None)
                 self.pairing.grid_remove()
             if self.monitor_missing:
                 self.status.set(
@@ -1105,11 +1358,518 @@ class App:
             else:
                 self.status.set("Dùng cửa sổ điều khiển scrcpy để thao tác Android.")
 
-        self._submit(work, done)
+        def discard(result):
+            if not isinstance(result, Exception):
+                session, _, window = result
+                self._close_running(session, window)
+
+        self._submit(work, done, discard)
 
     def switch_input(self):
-        if self.capture and not self.test_mode_var.get() and not self.mouse_locked_var.get():
+        if self.capture and not self.preview_process and not self.test_mode_var.get() and not self.mouse_locked_var.get():
             self.capture.switch()
+
+    def _pause_portal_for_preview(self, suspended):
+        if self.capture and sys.platform == "win32":
+            self.capture.suspend_for_preview(suspended)
+            if suspended and self.hud:
+                self.hud.close()
+
+    def toggle_preview(self, package=None):
+        if self.busy or not self.current or not self.adb:
+            return
+        if self.preview_process:
+            if package:
+                self.status.set("Hãy đóng cửa sổ điện thoại hiện tại trước.")
+                return
+            if self.preview_process.poll() is None:
+                self.preview_process.terminate()
+            return
+        self._pause_portal_for_preview(True)
+        adb, serial = self.adb, self.current.serial
+        generation = self.generation
+        # The control-only session retains the privacy-aware Windows clipboard bridge.
+        autosync = sys.platform != "win32" and not self.session and self._effective_autosync()
+        screen_off = bool(self.screen_off_var.get()) and not package
+        with_audio = bool(self.preview_audio_var.get())
+
+        def work():
+            try:
+                return preview.launch(
+                    adb, runtime(), serial, screen_off=screen_off, autosync=autosync, package=package, audio=with_audio
+                )
+            except (OSError, RuntimeError) as error:
+                return error
+
+        def done(result):
+            if isinstance(result, Exception):
+                self._pause_portal_for_preview(False)
+                self.status.set(str(result))
+                return
+            if generation != self.generation:
+                self.executor.submit(self._close_running, None, result)
+                return
+            self.preview_process = result
+            self.status.set("Đang mở màn hình điện thoại. Cổng mép tạm dừng trong lúc cửa sổ mở.")
+
+        def discard(result):
+            if not isinstance(result, Exception):
+                self._close_running(None, result)
+
+        self._submit(work, done, discard)
+
+    def _phone_action(self, operation, done):
+        if self.busy or not self.current or not self.adb:
+            self.status.set("Kết nối với điện thoại trước khi dùng công cụ.")
+            return
+        phone = AndroidActions(self.adb, self.current.serial)
+        self._submit(lambda: operation(phone), done)
+
+    def open_shelf(self):
+        if self.shelf:
+            self.shelf.window.lift()
+        else:
+            from .drop_shelf import DropShelf
+
+            self.shelf = DropShelf(self)
+
+    def open_link(self, url):
+        self._phone_action(lambda phone: phone.open_link(url),
+                           lambda _: self.status.set("Đã gửi liên kết để mở trên Android."))
+
+    def send_file(self, path):
+        from pathlib import Path
+
+        if Path(path).suffix.lower() == ".apk":
+            reply = messagebox.askyesnocancel(
+                "Tệp APK", "Cài APK lên điện thoại?\nChọn Không để chỉ gửi tệp, hoặc Hủy để dừng.",
+                parent=self.shelf.window if self.shelf else self.root,
+            )
+            if reply is None:
+                return
+            if reply:
+                self._phone_action(lambda phone: phone.install_apk(path),
+                                   lambda _: self.status.set("Android đã xác nhận cài đặt APK."))
+                return
+        self._phone_action(lambda phone: phone.push(path),
+                           lambda _: self.status.set("Đã gửi tệp vào Download/VietDesk trên Android."))
+
+    def copy_screenshot(self):
+        if sys.platform != "win32":
+            return
+        from .win_images import copy_image
+
+        owner = self.root.winfo_id()
+        self._phone_action(lambda phone: copy_image(phone.screenshot(), owner),
+                           lambda _: self.status.set("Đã chép ảnh Android vào clipboard Windows."))
+
+    def choose_android_app(self):
+        def show(packages):
+            picker = tk.Toplevel(self.root)
+            picker.title("Mở ứng dụng Android")
+            picker.transient(self.root)
+            query = tk.StringVar()
+            entry = ttk.Entry(picker, textvariable=query)
+            entry.pack(fill="x", padx=8, pady=6)
+            apps = tk.Listbox(picker, width=48, height=12)
+            apps.pack(fill="both", expand=True, padx=8)
+
+            def refresh(*_):
+                apps.delete(0, "end")
+                for package in packages:
+                    if query.get().casefold() in package.casefold():
+                        apps.insert("end", package)
+
+            def launch(_event=None):
+                selected = apps.curselection()
+                if selected:
+                    package = apps.get(selected[0])
+                    picker.destroy()
+                    self.toggle_preview(package)
+
+            apps.bind("<Double-Button-1>", launch)
+            entry.bind("<Return>", launch)
+            ttk.Button(picker, text="Mở ứng dụng", command=launch).pack(pady=8)
+            query.trace_add("write", refresh)
+            refresh()
+            entry.focus_set()
+
+        self._phone_action(lambda phone: phone.packages(), show)
+
+    def find_phone(self):
+        self._phone_action(lambda phone: phone.ring(), lambda _: self.status.set(
+            "Đã đánh thức điện thoại và gửi thông báo tìm máy. Âm báo theo cài đặt Android."
+        ))
+
+    def open_web_companion(self):
+        if self.web_dialog:
+            self.web_dialog.lift()
+            return
+        if self.busy or not self.session or self.session.closed.is_set():
+            self.status.set("Mở phiên điều khiển Android trước khi bật Phụ kiện Web.")
+            return
+        from .web_companion import WebCompanion
+
+        current = self.session
+        want_dnd = bool(self.auto_dnd_var.get())
+
+        def work():
+            web_inst = WebCompanion(current.adb, current.serial,
+                                    lambda web, command: self.inbox.put(("web_command", (web, command))))
+            if want_dnd:
+                with suppress(Exception):
+                    self.dnd_guard.enter(current.adb, current.serial)
+            return web_inst
+
+        def done(web):
+            if self.session is not current or current.closed.is_set():
+                web.deactivate()
+                self.executor.submit(web.close)
+                return
+            self.web = web
+            dialog = self.web_dialog = tk.Toplevel(self.root)
+            dialog.title("Phụ kiện Web VietDesk")
+            dialog.protocol("WM_DELETE_WINDOW", self.close_web_companion)
+            box = ttk.Frame(dialog, padding=12)
+            box.pack(fill="both", expand=True)
+            note = ttk.Label(box, text="Quét trên điện thoại đang ghép hoặc mở thẳng bằng ADB.", wraplength=320)
+            note.pack()
+            image = self.qr_image(web.invitation())
+            qr = ttk.Label(box, image=image)
+            qr.image = image
+            qr.pack(pady=6)
+
+            def open_on_phone():
+                link = web.invitation()
+                if link:
+                    self._phone_action(lambda phone: phone.open_link(link),
+                                       lambda _: self.status.set("Đã mở Phụ kiện Web trên Android."))
+
+            send_link = ttk.Button(box, text="Mở trên điện thoại", command=open_on_phone)
+            send_link.pack(pady=4)
+            ttk.Button(box, text="Đóng và ngắt phiên", command=self.close_web_companion).pack()
+
+            def refresh():
+                if self.web is not web:
+                    return
+                if web.invitation() is None:
+                    qr.destroy()
+                    send_link.destroy()
+                    note.configure(text="Điện thoại đã xác thực. Đóng cửa sổ này để ngắt điều khiển.")
+                else:
+                    dialog.after(250, refresh)
+
+            dialog.after(250, refresh)
+
+        self._submit(work, done, lambda web: web.close())
+
+    def close_web_companion(self):
+        web, self.web = self.web, None
+        if web:
+            web.deactivate()
+            self.executor.submit(web.close)
+        if self.dnd_guard.active:
+            self.executor.submit(self.dnd_guard.exit)
+        if self.web_dialog:
+            self.web_dialog.destroy()
+            self.web_dialog = None
+        if self.hud:
+            self.hud.hide_laser()
+
+    def _handle_web_command(self, web, command):
+        if web is not self.web or not self.session or self.session.closed.is_set() or self.active:
+            return
+        from .hud import WindowsHud
+        from .web_windows import execute
+
+        action, value = command
+        try:
+            if action == "laser" and self.hud is None:
+                self.hud = WindowsHud(self.root)
+            result = execute(action, value, self.root, self.hud, self.monitor_device)
+            if action == "image_upload" and result:
+                msg = f"Đã lưu {result.name} vào Pictures/VietDesk & chép vào Clipboard Windows."
+                self.status.set(msg)
+                self._show_hud("ready", msg)
+        except (OSError, ValueError, tk.TclError) as error:
+            self.status.set(str(error))
+
+    def _tick_background_monitors(self):
+        connected = bool((self.session and not self.session.closed.is_set()) or self.preview_process)
+        if not connected or not self.current or not self.adb or self.busy or self.quitting:
+            return
+        now = time.monotonic()
+        adb, serial, gen = self.adb, self.current.serial, self.generation
+        if not self.telemetry_inflight and now >= self.next_telemetry_at:
+            self.telemetry_inflight = True
+            self.next_telemetry_at = now + 60.0
+
+            def run_telemetry():
+                try:
+                    info = fetch_telemetry(adb, serial)
+                except Exception:
+                    info = None
+                self.inbox.put(("bg_telemetry", (gen, info)))
+
+            self.bg_executor.submit(run_telemetry)
+
+        if sys.platform == "win32" and self.notif_sync_var.get() and not self.notif_inflight and now >= self.next_notif_at:
+            self.notif_inflight = True
+            self.next_notif_at = now + 4.5
+
+            def run_notifs():
+                try:
+                    raw = adb.run("shell", "dumpsys notification --noredact", serial=serial, timeout=5)
+                    payload = self.notif_poller.process_dump(raw)
+                except Exception:
+                    payload = None
+                self.inbox.put(("bg_notifs", (gen, payload)))
+
+            self.bg_executor.submit(run_notifs)
+
+    def _apply_polled_notifications(self, fresh, latest_otp, warn_redacted):
+        if warn_redacted:
+            self.status.set("Android đang ẩn nội dung thông báo nhạy cảm (REDACTED) trên kênh ADB của máy này.")
+        if latest_otp:
+            self.latest_otp = latest_otp
+            msg = f"Đã nhận mã OTP mới ({mask_otp(latest_otp)}) · Bấm 'Chép OTP' để lấy (tự xóa sau 45 giây)."
+            self.status.set(msg)
+            if self.tray:
+                with suppress(OSError):
+                    self.tray.notify_balloon("VietDesk · Mã OTP mới", msg)
+            return
+        if fresh and self.tray:
+            newest = fresh[-1]
+            title = newest.title or newest.package
+            body = newest.text or "Thông báo mới từ điện thoại Android"
+            with suppress(OSError):
+                self.tray.notify_balloon(f"📱 {title}", body)
+
+    def on_auto_dnd_changed(self):
+        self._persist_current_preferences()
+        if not self.auto_dnd_var.get() and self.dnd_guard.active:
+            self.executor.submit(self.dnd_guard.exit)
+            self.status.set("Đã tắt chế độ tự bật Không làm phiền và khôi phục trạng thái điện thoại.")
+        elif self.auto_dnd_var.get() and self.web and self.session and not self.session.closed.is_set():
+            adb, serial = self.session.adb, self.session.serial
+            self.executor.submit(lambda: self.dnd_guard.enter(adb, serial))
+            self.status.set("Đã bật tự động Không làm phiền khi thuyết trình.")
+
+    def on_notif_sync_changed(self):
+        self._persist_current_preferences()
+        self.notif_poller.reset()
+        if self.notif_sync_var.get():
+            self.next_notif_at = time.monotonic() + 0.5
+            self.status.set("Đã bật nhận thông báo mới từ điện thoại & gợi ý mã OTP (xử lý thuần RAM).")
+        else:
+            self.latest_otp = ""
+            self.status.set("Đã tắt theo dõi thông báo từ điện thoại.")
+        self._update()
+
+    def copy_latest_otp(self):
+        otp = self.latest_otp
+        if not otp:
+            return
+        self.latest_otp = ""
+        if sys.platform == "win32":
+            from .win_clipboard import clear_clipboard_if_sequence, write_unicode_clipboard
+
+            seq = write_unicode_clipboard(otp, owner=self.root.winfo_id(), mark_private=True)
+            if seq is not None:
+                self.root.after(45000, lambda expected=seq: clear_clipboard_if_sequence(expected))
+        else:
+            self.root.clipboard_clear()
+            self.root.clipboard_append(otp)
+        self.status.set("Đã chép mã OTP vào Clipboard riêng tư (tự động xóa sau 45 giây nếu chưa chép mục mới).")
+        self._update()
+
+    def send_clipboard_image(self):
+        if sys.platform != "win32":
+            return
+        if self.busy or not self.current or not self.adb:
+            self.status.set("Kết nối với điện thoại trước khi đẩy ảnh từ Clipboard.")
+            return
+        from .win_images import read_clipboard_png
+
+        try:
+            png = read_clipboard_png(owner=self.root.winfo_id())
+        except OSError as error:
+            self.status.set(str(error))
+            return
+        if not png:
+            self.status.set("Clipboard Windows hiện chưa có hình ảnh để gửi sang điện thoại.")
+            return
+
+        def done(_target):
+            msg = "Đã đẩy ảnh Clipboard PC vào Pictures/VietDesk trên điện thoại."
+            self.status.set(msg)
+            self._show_hud("ready", msg)
+
+        self._phone_action(lambda phone: phone.send_clipboard_image(png), done)
+
+    def pull_latest_photo(self):
+        dest = Path.home() / "Downloads" / "VietDesk"
+        owner = self.root.winfo_id() if sys.platform == "win32" else None
+
+        def op(phone):
+            saved_path, raw = phone.pull_latest_photo(dest)
+            if sys.platform == "win32":
+                from .win_images import copy_image
+
+                copy_image(raw, owner)
+            return saved_path
+
+        def done(saved_path):
+            msg = f"Đã lấy ảnh {saved_path.name} về Downloads/VietDesk & chép vào Clipboard PC (Ctrl+V)."
+            self.status.set(msg)
+            self._show_hud("ready", msg)
+
+        self._phone_action(op, done)
+
+    def pull_latest_download(self):
+        dest = Path.home() / "Downloads" / "VietDesk"
+
+        def done(saved_path):
+            self.status.set(f"Đã lấy tệp {saved_path.name} về Downloads/VietDesk.")
+            if sys.platform == "win32":
+                with suppress(OSError):
+                    subprocess.Popen(["explorer.exe", f"/select,{saved_path}"])
+
+        self._phone_action(lambda phone: phone.pull_latest_download(dest), done)
+
+    def toggle_audio_bridge(self):
+        if self.busy or not self.current or not self.adb:
+            return
+        if self.media.is_audio_running():
+            self._submit(self.media.stop_audio, lambda _: self.status.set("Đã tắt truyền âm thanh điện thoại sang PC."))
+            return
+        adb, serial = self.adb, self.current.serial
+        self._submit(
+            lambda: self.media.start_audio(adb, runtime(), serial),
+            lambda _: self.status.set("Đang phát âm thanh điện thoại qua loa/tai nghe máy tính (Opus)."),
+        )
+
+    def toggle_recording(self):
+        if self.busy or not self.current or not self.adb:
+            return
+        if self.media.is_recording():
+            def finish(saved_path):
+                if saved_path:
+                    msg = f"Đã lưu video quay màn hình tại {saved_path}."
+                    self.status.set(msg)
+                    if sys.platform == "win32" and saved_path.is_file():
+                        with suppress(OSError):
+                            subprocess.Popen(["explorer.exe", f"/select,{saved_path}"])
+                else:
+                    self.status.set("Đã dừng quay màn hình điện thoại.")
+
+            self._submit(self.media.stop_recording, finish)
+            return
+        adb, serial = self.adb, self.current.serial
+        with_audio = bool(self.preview_audio_var.get())
+        self._submit(
+            lambda: self.media.start_recording(adb, runtime(), serial, with_audio=with_audio),
+            lambda target: self.status.set(f"⏺ Đang quay màn hình điện thoại vào {target.name} · Bấm lại hoặc Ctrl+Alt+R để lưu."),
+        )
+
+    def open_camera_dialog(self):
+        if self.busy or not self.current or not self.adb:
+            return
+        if self.media.is_camera_running():
+            self._submit(self.media.stop_camera, lambda _: self.status.set("Đã đóng luồng Camera điện thoại."))
+            return
+        if self.camera_dialog and self.camera_dialog.winfo_exists():
+            self.camera_dialog.lift()
+            return
+        dlg = self.camera_dialog = tk.Toplevel(self.root)
+        dlg.title("Camera / Webcam không dây · VietDesk")
+        dlg.transient(self.root)
+        box = ttk.Frame(dlg, padding=12)
+        box.pack(fill="both", expand=True)
+        ttk.Label(box, text="Dùng camera điện thoại (Android 12+) làm Webcam họp hoặc máy soi tài liệu:", wraplength=360).pack(anchor="w")
+        facing_var = tk.StringVar(value="back")
+        row_f = ttk.Frame(box)
+        row_f.pack(fill="x", pady=6)
+        ttk.Radiobutton(row_f, text="Camera sau (nét cao)", variable=facing_var, value="back").pack(side="left")
+        ttk.Radiobutton(row_f, text="Camera trước", variable=facing_var, value="front").pack(side="left", padx=10)
+        torch_var = tk.BooleanVar(value=False)
+        mic_var = tk.BooleanVar(value=False)
+        borderless_var = tk.BooleanVar(value=False)
+        ttk.Checkbutton(box, text="Bật đèn Flash (soi tài liệu trên bàn)", variable=torch_var).pack(anchor="w")
+        ttk.Checkbutton(box, text="Thu kèm Micro điện thoại", variable=mic_var).pack(anchor="w")
+        ttk.Checkbutton(box, text="Cửa sổ không viền (để bắt vào OBS Virtual Camera)", variable=borderless_var).pack(anchor="w")
+
+        def start():
+            opts = {
+                "facing": facing_var.get(),
+                "torch": bool(torch_var.get()),
+                "with_mic": bool(mic_var.get()),
+                "borderless": bool(borderless_var.get()),
+            }
+            dlg.destroy()
+            self.camera_dialog = None
+            adb, serial = self.adb, self.current.serial
+            self._submit(
+                lambda: self.media.start_camera(adb, runtime(), serial, **opts),
+                lambda _: self.status.set("Đã mở Camera điện thoại trên máy tính."),
+            )
+
+        ttk.Button(box, text="Mở Camera", command=start).pack(anchor="e", pady=(10, 0))
+
+    def bridge_usb_wifi(self):
+        self.cancel.clear()
+        self.status.set("Đang kiểm tra điện thoại cắm cáp USB để bật kết nối Wi-Fi…")
+
+        def work():
+            adb = self._start_adb()
+            usb_list = adb.connected_usb()
+            if not usb_list:
+                raise RuntimeError(
+                    "Chưa thấy điện thoại nào đang cắm cáp USB (hoặc chưa bấm Cho phép Gỡ lỗi USB trên màn hình ĐT)."
+                )
+            usb_serial = usb_list[0]
+            wifi_endpoint = adb.bridge_usb_to_wifi(usb_serial)
+            return self._device(adb, wifi_endpoint, fallback_guid=usb_profile_guid(usb_serial))
+
+        def done(device):
+            self._show_pairing_result(device)
+            self._persist_current_preferences(last_endpoint=device.serial)
+            self.status.set(f"Đã chuyển sang không dây ({device.serial})! Bạn có thể rút cáp USB.")
+            self.use_device()
+
+        self._submit(work, done)
+
+    def select_vietqr(self):
+        if self.region_selecting:
+            return
+        if sys.platform != "win32" or self.busy or not self.current or not self.adb or self.compose:
+            if self.capture and sys.platform == "win32" and not self.compose:
+                self.capture.block_portal.clear()
+            return
+        from .drop_shelf import select_region
+        from .win_images import capture_region
+
+        capture = self.capture
+        self.region_selecting = True
+        if capture:
+            capture.block_portal.set()
+        shelf = self.shelf
+        if shelf:
+            shelf.window.withdraw()
+
+        def finished(bounds):
+            self.region_selecting = False
+            if capture:
+                capture.block_portal.clear()
+            if not bounds:
+                if shelf is self.shelf and shelf:
+                    shelf.window.deiconify()
+                return
+            filename = f"VietQR-{time.time_ns()}.png"
+            self._phone_action(lambda phone: phone.send_vietqr(capture_region(*bounds), filename),
+                               lambda _: self.status.set("Đã lưu ảnh VietQR vào Pictures/VietDesk trên Android."))
+
+        select_region(self.root, finished)
 
     def _show_hud(self, state, message=""):
         if sys.platform != "win32":
@@ -1204,11 +1964,19 @@ class App:
         self.root.after(4000, timeout)
 
     def _forget_running(self):
+        self.close_web_companion()
+        self.executor.submit(self.media.close_all)
+        if self.dnd_guard.active:
+            self.executor.submit(self.dnd_guard.exit)
+        self.telemetry = DeviceTelemetry()
+        self.latest_otp = ""
+        self.notif_poller.reset()
         if self.clip_sync:
             self.clip_sync.close()
             self.clip_sync = None
         if self.capture:
             if self.test_mode_var.get() and sys.platform == "win32":
+                self.capture.suspend_for_preview(False)
                 self.capture.set_session(None)
             else:
                 self.capture.close()
@@ -1230,6 +1998,9 @@ class App:
                 window.kill()
 
     def stop_session(self):
+        if self.busy:
+            return
+        self.outage = None
         self.generation += 1
         running = self._forget_running()
         if self.hud and not self.test_mode_var.get():
@@ -1240,6 +2011,11 @@ class App:
         if self.quitting:
             return
         self.quitting = True
+        self.close_web_companion()
+        if self.shelf:
+            self.shelf.close()
+        if self.tray:
+            self.tray.close()
         self.cancel.set()
         if self.clip_sync:
             self.clip_sync.close()
@@ -1248,16 +2024,27 @@ class App:
             self.capture.close()
 
         def cleanup():
+            pending = getattr(self, "pending", None)
+            if pending and pending[1]:
+                with suppress(Exception):
+                    pending[1](pending[0].result())
+            self.media.close_all()
+            self.dnd_guard.exit()
             self._close_running(self.session, self.preview_process)
             if self.adb:
                 self.adb.close()
 
         self.executor.submit(cleanup)
         self.executor.shutdown(wait=False)
+        self.bg_executor.shutdown(wait=False)
         self.root.destroy()
 
 
 def main():
+    if sys.platform == "win32":
+        import ctypes
+
+        ctypes.windll.user32.SetProcessDpiAwarenessContext(ctypes.c_void_p(-4))
     root = tk.Tk()
     App(root)
     root.mainloop()

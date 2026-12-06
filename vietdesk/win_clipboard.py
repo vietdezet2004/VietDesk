@@ -205,6 +205,23 @@ def write_unicode_clipboard(text, owner=None, mark_private=True, retries=5, dela
     return None
 
 
+def clear_clipboard_if_sequence(expected_seq, owner=None, retries=4, delay=0.025):
+    """Clear clipboard only if its sequence number still matches our sensitive write."""
+    if expected_seq is None or u.GetClipboardSequenceNumber() != expected_seq:
+        return False
+    for attempt in range(retries):
+        if u.OpenClipboard(owner):
+            try:
+                if u.GetClipboardSequenceNumber() != expected_seq:
+                    return False
+                return bool(u.EmptyClipboard())
+            finally:
+                u.CloseClipboard()
+        if attempt + 1 < retries:
+            time.sleep(delay)
+    return False
+
+
 class WindowsClipboardSync:
     """Watch local clipboard updates and push only new user copies when unpaused."""
 

@@ -1,38 +1,90 @@
-# VietDesk
+<h1 align="center">VietDesk</h1>
 
-VietDesk là dự án chia sẻ chuột, bàn phím và clipboard giữa laptop Windows hoặc Ubuntu với điện thoại Android qua mạng nội bộ. Điện thoại hiển thị giao diện Android và chạy các app của chính nó. Bạn có thể đặt điện thoại cạnh laptop rồi chuyển thao tác sang nó như khi đưa chuột sang một màn hình khác.
+<p align="center"><strong>Dùng chuột và bàn phím laptop trên điện thoại Android</strong></p>
+<p align="center">Chuyển chuột qua mép màn hình, sao chép và dán giữa hai máy, gửi tệp qua mạng nội bộ.</p>
 
-VietDesk chạy trên laptop. Điện thoại dùng Gỡ lỗi không dây của Android và không cần cài APK VietDesk. Chế độ điều khiển dùng scrcpy 5.0.1 với video, âm thanh và đồng bộ clipboard tự động tắt.
+<p align="center">
+  <img src="thiet-ke/anh/vietdesk-windows.png" alt="Bàn làm việc VietDesk trên Windows với bản đồ điện thoại, clipboard và các ô Dùng nhanh" width="960">
+</p>
+<p align="center"><sub>Giao diện Windows với dữ liệu minh họa.</sub></p>
 
-## Mở VietDesk
+## Cài đặt
 
-**Windows x64.** Chạy `Setup-VietDesk.cmd` một lần nếu chưa có môi trường chạy. Sau đó mở `Start-VietDesk.cmd`. Cần Python 3.10 trở lên có Tk. Bộ cài tải gói scrcpy chính thức và kiểm tra SHA-256 trước khi giải nén.
+VietDesk chạy trên **Windows x64** và **Ubuntu x64**, cần **Python 3.10 trở lên** với Tk. Ghép nối qua Wi‑Fi cần điện thoại **Android 11 trở lên** hỗ trợ Gỡ lỗi không dây. Điện thoại dùng tính năng có sẵn của Android, không cần cài APK VietDesk.
 
-**Ubuntu x64.** Cài Python, Tk và venv nếu máy chưa có, sau đó chạy:
+### Windows
+
+1. Tải hoặc sao chép repo về máy, rồi chạy [Install-StartMenu.cmd](Install-StartMenu.cmd).
+2. Mở **Start → VietDesk**.
+3. Khi cập nhật, chọn **Thoát hẳn** từ biểu tượng VietDesk ở khay hệ thống, chạy lại trình cài và mở VietDesk từ Start.
+
+Lệnh cài đặt chuẩn bị môi trường Python riêng và bộ chạy scrcpy. Nếu muốn chạy trực tiếp từ thư mục mã nguồn, chạy [Setup-VietDesk.cmd](Setup-VietDesk.cmd) một lần rồi mở [Start-VietDesk.cmd](Start-VietDesk.cmd).
+
+### Ubuntu
+
+Cài Python, Tk và venv nếu máy chưa có, rồi chạy trong thư mục VietDesk.
 
 ```sh
 sh ./setup-ubuntu.sh
 .venv/bin/python -m vietdesk
 ```
 
-## Kết nối đúng điện thoại
+| Nền tảng | Cách điều khiển |
+| --- | --- |
+| Windows | Chuyển chuột qua mép màn hình đã chọn hoặc mở cửa sổ điện thoại. |
+| Ubuntu Xorg | Chuyển chuột qua mép màn hình bằng phiên X11. |
+| Ubuntu Wayland | Điều khiển trong cửa sổ scrcpy. |
 
-1. Cho laptop và điện thoại vào cùng mạng Wi-Fi. Trên điện thoại bật **Tùy chọn nhà phát triển → Gỡ lỗi không dây**.
-2. Bấm **Hiện QR ghép nối** trong VietDesk. Trên điện thoại muốn điều khiển, chọn **Ghép nối thiết bị bằng mã QR** trong chính trang Gỡ lỗi không dây rồi quét. Nếu QR không hoạt động, dùng mục **Ghép bằng mã sáu số**. Cổng ghép và cổng kết nối được hiển thị ở hai màn hình khác nhau trên Android.
-3. Kiểm tra tên mẫu máy và kết nối hiện trong VietDesk rồi bấm **Dùng thiết bị này**. Nếu Android đã báo kết nối mà VietDesk chưa hiện tên máy, bấm **Nhận điện thoại đang kết nối**. Khi không phát hiện được điện thoại, có thể điền IP:cổng từ trang Gỡ lỗi không dây và bấm **Kết nối thiết bị đã ghép**.
-4. Trên **Windows**, chọn màn hình máy tính, bên đặt điện thoại (**Đặt bên trái / phải**) và đoạn dọc của **Cổng mép màn hình**. Có thể bật **Thử cổng mép tại chỗ** để rê chuột kiểm tra đoạn kích hoạt ngay trên Windows mà không chuyển chuột sang điện thoại, hoặc bật **Khóa chuột ở laptop** khi kéo cửa sổ, làm Excel hay chơi game. Nếu màn hình ngoài đã chọn bị rút ra, cổng mép tự động tạm dừng. Giữ chuột một nhịp (~160 ms) trong cổng mép để sang Android; lắc nhanh ngang trái–phải hoặc bấm **F12** để quay về laptop. Trên **Ubuntu Wayland**, dùng cửa sổ điều khiển scrcpy.
-5. **Clipboard chung hai chiều** được bật một lần theo từng điện thoại: sau khi kết nối, sao chép văn bản (kể cả tiếng Việt có dấu và xuống dòng) ở một bên sẽ tự cập nhật sang bên kia để dán bình thường, vẫn hoạt động ngay cả khi đang khóa chuột ở laptop. Khi cần sao chép mã OTP hoặc mật khẩu, bật công tắc **Tạm dừng khi chép OTP / mật khẩu** để ngừng gửi/nhận ở cả hai chiều. Vẫn có thể tắt chế độ tự động để dùng nút gửi/lấy thủ công.
+## Kết nối lần đầu
 
-Cửa sổ chính hiển thị rõ ba nấc trạng thái **Đã ghép**, **Đã kết nối** và **Đang điều khiển**, kèm khung chỉ dẫn bước còn thiếu nếu điện thoại đã ghép nhưng chưa mở được kênh chuột/phím (ví dụ cần nhập `IP:cổng kết nối` hoặc bật thêm *Gỡ lỗi USB (Cài đặt bảo mật)* trên Redmi/HyperOS). Sau lần xác nhận đầu tiên, VietDesk lưu định danh ADB, màn hình, mép chuyển và tùy chọn Clipboard chung của máy đó để nút **Kết nối lại** tự tìm đúng điện thoại qua mDNS khi IP/cổng thay đổi. Nút **Dừng phiên** trả chuột và phím về laptop. Quyền đã ghép với laptop được quản lý riêng trong Android, tại **Gỡ lỗi không dây → Thiết bị đã ghép nối**.
+1. Kết nối hai máy vào cùng mạng Wi‑Fi. Trên Android, mở **Tùy chọn nhà phát triển → Gỡ lỗi không dây**.
+2. Trong VietDesk, chọn **Ghép máy mới → Quét QR → Hiện QR ghép nối**. Trên Android, chọn **Ghép nối thiết bị bằng mã QR** rồi quét. Bạn cũng có thể dùng tab **Nhập mã 6 số** hoặc chuyển từ cáp USB trong tab **Đã ghép / USB**.
+3. Kiểm tra tên điện thoại trong mục **Thiết bị**, rồi chọn **Dùng thiết bị này**. Những lần sau, dùng **Kết nối lại** để VietDesk tìm điện thoại đã lưu.
+4. Trong **Bàn làm việc**, chọn **Bên trái** hoặc **Bên phải**. Kéo hình điện thoại để đặt vạch chuyển chuột. Giữ chuột một nhịp ở mép đã chọn để sang điện thoại. Nhấn **F12** hoặc lắc nhanh chuột trái–phải để về laptop.
+5. Muốn chia sẻ văn bản, bật **Chia sẻ văn bản tự động** trong mục **Sao chép và dán**. Cài đặt được lưu riêng cho từng điện thoại.
 
-Khi đang điều khiển trên Windows hoặc Xorg, **F8** mở ô soạn tiếng Việt bằng bộ gõ laptop. Bấm **Gửi và dán** để đặt văn bản vào clipboard Android và dán vào ô đang mở. **Ctrl+Alt+C** lấy clipboard và **Ctrl+Alt+V** gửi clipboard sang điện thoại. Nút hông chuột điều hướng **Quay lại** và **Đa nhiệm**; nút giữa về **Màn hình chính**.
+<details>
+<summary>Điện thoại đã ghép nhưng chưa kết nối được</summary>
 
-Windows có vạch cổng mép và HUD báo trạng thái, không nhận nhấp chuột. Sau lần xác nhận điện thoại, VietDesk có thể lưu định danh ADB để nút **Kết nối lại** tìm đúng thiết bị qua mDNS. VietDesk không lưu mã ghép, QR hoặc nội dung soạn nhanh.
+- Mở tab **Đã ghép / USB** và thử **Nhận máy đang kết nối**. Nếu VietDesk chưa tìm thấy máy, điền `IP:cổng kết nối` từ trang chính **Gỡ lỗi không dây**. Cổng này khác cổng xuất hiện khi nhập mã sáu số.
+- Trên một số máy Redmi hoặc HyperOS, cần bật thêm **Gỡ lỗi USB (Cài đặt bảo mật)** để dùng chuột và bàn phím.
+- Trên Windows, dùng **Tùy chỉnh chuyển chuột → Thử cổng mép tại chỗ** để kiểm tra vạch. Nếu vừa rút màn hình ngoài, vào **Cài đặt** để chọn màn hình đang kết nối.
 
-## Kiểm thử
+</details>
 
-```sh
-python -m unittest discover -s tests -v
+## Làm được gì trên Windows
+
+| Tác vụ | Trong VietDesk |
+| --- | --- |
+| Chia sẻ chuột, phím và văn bản | Bản đồ vị trí điện thoại, vạch chuyển chuột, HUD, khóa chuột ở laptop và clipboard hai chiều. |
+| Nhập tiếng Việt | Mở **Gõ tiếng Việt** bằng **F8**, soạn với bộ gõ laptop rồi dùng **Gửi và dán**. |
+| Gửi tệp và ảnh | **Chuyển tệp** mở kệ trao đổi hai chiều. Có thể gửi liên kết hoặc tệp, đẩy ảnh clipboard, lấy ảnh mới nhất và lấy tệp tải xuống. |
+| Xem màn hình và phương tiện | Xem hoặc chụp màn hình Android, mở riêng ứng dụng, nghe âm thanh, quay màn hình và dùng camera điện thoại trên thiết bị hỗ trợ. |
+| Điều khiển laptop từ Android | **Điều khiển laptop** mở Phụ kiện Web với bàn rê đa điểm, phím trình chiếu, bút laser và gửi ảnh. |
+| Theo dõi điện thoại | Xem pin và dung lượng trống. Trong **Cài đặt**, có thể bật Không làm phiền khi trình chiếu hoặc nhận thông báo Android và gợi ý OTP. |
+
+Với clipboard chung, dùng **Tạm dừng chia sẻ** trước khi sao chép OTP hoặc mật khẩu. Phụ kiện Web chỉ mở khi được kích hoạt, đi qua đường hầm ADB và dùng mã mời một lần.
+
+### Phím tắt trên Windows
+
+| Phím | Thao tác |
+| --- | --- |
+| `F12` | Đưa chuột về laptop |
+| `F8` | Gõ và dán tiếng Việt |
+| `Ctrl + Alt + C` / `V` | Lấy / gửi văn bản |
+| `Ctrl + Alt + S` | Chụp màn hình điện thoại vào clipboard |
+| `Ctrl + Alt + P` / `D` | Gửi ảnh clipboard / lấy ảnh mới nhất |
+| `Ctrl + Alt + Q` | Khoanh vùng VietQR |
+| `Ctrl + Alt + R` | Bắt đầu hoặc dừng quay màn hình điện thoại |
+
+## Tài liệu và kiểm thử
+
+- [Mục lục thiết kế](thiet-ke/) dẫn đến kiến trúc, luồng giao diện và kế hoạch nghiệm thu.
+- [Bản mẫu HTML](thiet-ke/vietdesk-prototype.html) dùng dữ liệu mô phỏng để xem và thử các luồng giao diện. Mở tệp trong trình duyệt sau khi tải repo.
+- [scrcpy 5.0.1](https://github.com/Genymobile/scrcpy/releases/tag/v5.0.1) cung cấp bộ chạy đã ghim phiên bản. Trình cài kiểm tra SHA-256 khi tải và giải nén gói.
+
+Chạy bộ kiểm thử từ thư mục repo sau khi cài môi trường. Trên Ubuntu, thay đường dẫn Python bằng `.venv/bin/python`.
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
-
-[Thư mục thiết kế](thiet-ke/) · [Kế hoạch triển khai](thiet-ke/ke-hoach-trien-khai.md) · [Thiết kế hệ thống](thiet-ke/thiet-ke-he-thong.md) · [Thiết kế giao diện](thiet-ke/thiet-ke-giao-dien.md) · [Bản mẫu giao diện (HTML)](thiet-ke/giao-dien-mau.html) · [scrcpy 5.0.1](https://github.com/Genymobile/scrcpy/releases/tag/v5.0.1)

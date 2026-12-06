@@ -2,8 +2,11 @@
 
 import time
 
-PORTAL_START = 0.30
-PORTAL_SPAN = 0.55
+# Short portal near the bottom of the chosen edge: about a quarter of the screen height.
+PORTAL_START = 0.70
+PORTAL_SPAN = 0.25
+PORTAL_MIN_START = 0.05
+PORTAL_MAX_START = 1.0 - PORTAL_SPAN - 0.05
 PORTAL_DELAY = 0.16
 
 

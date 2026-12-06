@@ -2,7 +2,7 @@
 
 **Phạm vi** · Windows hoặc Ubuntu điều khiển một điện thoại Android qua mạng nội bộ.
 
-**Trạng thái** · Đã có bản desktop đầu tiên với Python/Tk và scrcpy 5.0.1. Chưa kiểm thử với điện thoại thật. Tài liệu này quy định nền tảng cốt lõi (Bản 1) và thiết kế mở rộng cho hệ sinh thái tương tác hai chiều (Bản 1.1 – 2.0). Xem kèm [Thiết kế giao diện VietDesk](thiet-ke-giao-dien.md) và [Bản mẫu giao diện tương tác](giao-dien-mau.html).
+**Phạm vi tài liệu** · Kiến trúc Python/Tk và `scrcpy 5.0.1`, phần nền điều khiển và đặc tả các tính năng mở rộng. Xem README để biết thao tác hiện có và lộ trình để tra tiêu chí nghiệm thu. Xem kèm [Thiết kế giao diện VietDesk](thiet-ke-giao-dien.md), [Kế hoạch triển khai](ke-hoach-trien-khai.md) và [Bản mẫu giao diện tương tác](vietdesk-prototype.html).
 
 ## 1. Trải nghiệm cần đạt
 
@@ -99,39 +99,44 @@ Cấu hình scrcpy tắt đồng bộ clipboard tự động. Chỉ nhận kết
 - Gỡ lỗi không dây trao quyền ADB cho laptop đã ghép nối. Giao diện giải thích quyền này trước khi ghép. Lệnh **Ngắt kết nối** dừng phiên VietDesk. Để thu hồi quyền ghép của laptop, người dùng chọn **Quên** máy tính trong cài đặt **Gỡ lỗi không dây** trên Android. [Quản lý thiết bị đã ghép ADB](https://developer.android.com/tools/adb#connect-to-a-device-over-wi-fi-android-11+)
 - Kết nối chạy trong LAN, không mở cổng điều khiển của VietDesk ra Internet. Kênh chuyển tiếp trên laptop, nếu cần, chỉ lắng nghe loopback. Thiết kế không cần máy chủ trung gian, tài khoản VietDesk hay telemetry.
 - Bản đầu giữ quyền truy cập đầu vào trên Wayland trong phạm vi portal của compositor. Điều khiển qua ADB và clipboard thủ công không cần quyền đọc SMS, danh bạ, thông báo, camera hay micrô trên điện thoại.
-- Mọi tính năng mở rộng ở Mục 6 đều tuân theo cơ chế **bật theo từng mô-đun (opt-in)**: chưa bật thì không khởi tạo tiến trình phụ, không mở cổng cục bộ và không yêu cầu quyền tương ứng. Ảnh chụp màn hình xuyên thiết bị, vùng mã VietQR và chuỗi văn bản soạn nhanh chỉ xử lý trong bộ nhớ (RAM) hoặc tệp tạm xóa ngay sau phiên; máy chủ Web nội bộ cho phụ kiện điều khiển từ điện thoại chỉ lắng nghe trong LAN khi người dùng chủ động mở và xác thực bằng mã khóa một lần (one-time token) gắn trong QR.
+- Mọi tính năng mở rộng ở Mục 6 đều tuân theo cơ chế **bật theo từng mô-đun (opt-in)**: chưa bật thì không khởi tạo tiến trình phụ, không mở cổng cục bộ và không yêu cầu quyền tương ứng. Ảnh chụp màn hình xuyên thiết bị, ảnh từ Clipboard PC, vùng mã VietQR và chuỗi văn bản soạn nhanh chỉ xử lý trong bộ nhớ (RAM) hoặc tệp tạm xóa ngay sau phiên; máy chủ Web nội bộ chỉ lắng nghe loopback (`127.0.0.1`) qua đường hầm `adb reverse` của đúng thiết bị đã xác thực khi người dùng chủ động mở, kèm mã khóa một lần (one-time token).
+- Với mô-đun đọc thông báo & gợi ý OTP qua ADB (Mục 6.7), dữ liệu `dumpsys notification` chỉ phân tích cục bộ trong RAM để trích tiêu đề/OTP mới, không bao giờ ghi ra đĩa hay log; khi chép OTP vào Clipboard Windows phải gắn cờ loại trừ lịch sử/đám mây (`ExcludeClipboardContentFromMonitorProcessing`, `CanIncludeInClipboardHistory=0`, `CanUploadToCloudClipboard=0`) và tự xóa sau thời hạn ngắn nếu nội dung clipboard chưa đổi.
 
 ## 5. Thiết kế giao diện người dùng
 
 Đặc tả chi tiết bố cục cửa sổ, bản đồ cổng mép, lớp phủ trạng thái (HUD nổi, vạch sáng mép màn hình), thanh soạn nhanh tiếng Việt, kệ thả tệp và giao diện Web nội bộ trên điện thoại được lưu riêng tại:
 
 - Tài liệu đặc tả: [thiet-ke-giao-dien.md](thiet-ke-giao-dien.md)
-- Bản mẫu HTML tương tác trực tiếp (chạy độc lập không cần mạng): [giao-dien-mau.html](giao-dien-mau.html)
+- Bản mẫu HTML tương tác trực tiếp (chạy độc lập không cần mạng): [giao-dien-mau.html](vietdesk-prototype.html)
 
-## 6. Thiết kế tính năng tương tác mở rộng (Lộ trình v1.1 – v2.0)
+## 6. Thiết kế tính năng tương tác mở rộng (Lộ trình v1.1 – v2.5)
 
-Toàn bộ các tính năng dưới đây được tự thiết kế độc lập trên kiến trúc Python của VietDesk, tận dụng tối đa kết nối Gỡ lỗi không dây + `scrcpy` có sẵn hoặc trình duyệt sẵn có trên điện thoại để người dùng **không phải cài đặt APK ngoài luồng**.
+Toàn bộ các tính năng dưới đây được tự thiết kế độc lập trên kiến trúc Python thuần (`stdlib` + `ctypes`) của VietDesk, tận dụng tối đa kết nối Gỡ lỗi không dây + `scrcpy 5.0.1` có sẵn hoặc trình duyệt sẵn có trên điện thoại để người dùng **không phải cài đặt APK ngoài luồng**.
 
 ```mermaid
 flowchart TB
     subgraph PC["Laptop Windows / Ubuntu (VietDesk Core)"]
-        UI["Spatial Desk Studio · HUD Nổi · Khay hệ thống"]
-        INP["Cổng mép thông minh · Lắc chuột · Nút hông chuột"]
-        VN["Ô Soạn nhanh Tiếng Việt (F8) · Phím tắt Clipboard"]
-        DROP["Kệ thả Tệp / Link / Khoanh vùng VietQR"]
-        WEB["Máy chủ Web nội bộ tạm thời (Xác thực Token QR)"]
+        UI["Spatial Desk Studio · HUD Nổi · Khay hệ thống · Pin/Dung lượng"]
+        INP["Cổng mép thông minh · Lắc chuột · Nút hông · Cầu nối USB→Wi-Fi"]
+        VN["Ô Soạn nhanh Tiếng Việt (F8) · Clipboard Văn bản & Ảnh 2 chiều"]
+        DROP["Kệ thả 2 chiều: Tệp / Link / VietQR / Lấy ảnh & tệp mới nhất"]
+        MEDIA["Cầu nối Media scrcpy: Âm thanh · Quay màn hình · Webcam/Mic"]
+        SMART["Tiện ích ADB: Auto DND thuyết trình · Thông báo Toast & OTP"]
+        WEB["Máy chủ Web Companion v2 (adb reverse loopback + Token 1 lần)"]
     end
 
     subgraph PHONE["Điện thoại Android (Không cần cài APK)"]
-        ADB["Kênh ADB & scrcpy (UHID, Intent, Screencap, Virtual Display, Camera)"]
-        PWA["Trình duyệt điện thoại (Touch Macro Deck, Slide Laser, Quét mã)"]
+        ADB["Kênh ADB & scrcpy 5.0.1 (UHID, Audio, Camera, Screencap, Dumpsys)"]
+        PWA["Trình duyệt điện thoại (Macro theo App, Cuộn 2 ngón, Gửi ảnh Camera)"]
     end
 
     UI --> INP
     INP --> ADB
-    VN --> ADB
-    DROP --> ADB
-    WEB <-->|"Wi-Fi LAN (chỉ mở khi bật)"| PWA
+    VN <--> ADB
+    DROP <--> ADB
+    MEDIA <--> ADB
+    SMART <--> ADB
+    WEB <-->|"adb reverse 127.0.0.1"| PWA
 ```
 
 ### 6.1 Nâng cấp điều khiển mép, gõ tiếng Việt và chuột nhiều nút (v1.1)
@@ -178,6 +183,52 @@ Khi người dùng bật chế độ **Phụ kiện Web (VietDesk Web Companion)
 2. **Tự giảm âm lượng nhạc Laptop khi điện thoại đổ chuông (Call Audio Ducking):**
    - Khi phiên kết nối phát hiện trạng thái cuộc gọi đến (`RINGING` qua trạng thái hệ thống được cấp phép), VietDesk tự động hạ nhỏ âm lượng phát nhạc trên laptop và nháy thông báo trên thanh HUD để người dùng đeo tai nghe máy tính không bỏ lỡ cuộc gọi, sau đó khôi phục âm lượng cũ khi cuộc gọi kết thúc.
 
+### 6.5 Trao đổi Tệp & Ảnh hai chiều tức thì (v2.1)
+
+1. **Lấy ảnh và tệp mới nhất từ Điện thoại → PC (`Pull Latest Media/File`):**
+   - Bổ sung chiều ngược lại cho `DropShelf` và menu Khay hệ thống mà không cần mở trình quản lý tệp rườm rà:
+     - **Lấy ảnh mới nhất (`Ctrl+Alt+D`):** Dò tệp ảnh hợp lệ mới nhất (`.jpg`, `.jpeg`, `.png`, `.webp`) trong `/sdcard/DCIM/Camera`, `/sdcard/Pictures/Screenshots` và `/sdcard/Pictures` bằng truy vấn `adb shell` an toàn; kéo luồng dữ liệu về `Downloads/VietDesk/` và đồng thời giải mã qua GDI+ (`GdipCreateBitmapFromStream` hỗ trợ cả JPEG lẫn PNG) để nạp thẳng vào **Clipboard ảnh của Windows**, sẵn sàng bấm `Ctrl+V` dán ngay vào Word, Zalo PC hoặc trình duyệt.
+     - **Lấy tệp mới nhất:** Dò tệp mới nhất trong `/sdcard/Download` (kiểm tra kích thước tối đa an toàn trước khi kéo, tránh treo khi gặp tệp video hàng GB) và kéo về `Downloads/VietDesk/` kèm mở chọn tệp trong Explorer/Files.
+2. **Đồng bộ Clipboard ảnh chiều PC → Điện thoại (`Ctrl+Alt+P`):**
+   - Đọc dữ liệu ảnh hiện có trong Clipboard máy tính (ưu tiên định dạng `PNG` gốc, rơi về `CF_DIB` / `CF_DIBV5` chuyển sang PNG nén `zlib` trong bộ nhớ), đẩy nguyên tử qua tệp tạm `.part` vào `/sdcard/Pictures/VietDesk/Clip-<timestamp>.png` và phát `MEDIA_SCANNER_SCAN_FILE` để ảnh hiện ngay đầu khung chọn ảnh của Zalo/Messenger/Telegram trên điện thoại.
+3. **Chụp & Gửi ảnh trực tiếp từ Web Companion lên PC:**
+   - Vượt qua giới hạn trình duyệt di động chặn `getUserMedia` trên giao thức HTTP không có chứng chỉ TLS bằng cách sử dụng thẻ chuẩn `<input type="file" accept="image/*" capture="environment">` ngay trên trang **Phụ kiện Web** chạy qua đường hầm `adb reverse` (`127.0.0.1`).
+   - Khi người dùng chụp ảnh tài liệu/bảng trắng hoặc chọn ảnh trên điện thoại, trình duyệt tải thẳng luồng byte ảnh (`POST /upload`, giới hạn kích thước `<= 25 MB`, xác thực chữ ký tệp PNG/JPEG/WebP) lên VietDesk để lưu vào `Pictures/VietDesk/` và tự chép vào **Clipboard ảnh Windows**.
+
+### 6.6 Cầu nối Đa phương tiện `scrcpy 5.0.1`: Âm thanh, Quay màn hình & Webcam/Mic (v2.2)
+
+1. **Chuyển âm thanh Android sang loa/tai nghe Laptop (`Audio Bridge`):**
+   - **Tích hợp trong cửa sổ màn hình ĐT:** Cho phép bật công tắc *Truyền âm thanh ĐT* khi mở cửa sổ `scrcpy` (bỏ cờ `--no-audio`, dùng `--audio-codec=opus`, tùy chọn `--audio-source=output` tắt loa ĐT hoặc `--audio-source=playback --audio-dup` phát song song).
+   - **Chế độ Chỉ nghe âm thanh (`Audio-Only Mode`):** Chạy tiến trình phụ `scrcpy --serial=<s > --no-video --no-window --no-control --audio-source=output --audio-codec=opus` để nghe voice note, nhạc hoặc video điện thoại ngay trên tai nghe đang cắm vào laptop mà không tốn tài nguyên giải mã hình ảnh.
+2. **Quay màn hình điện thoại nhanh (`Quick Screen Recorder` — `Ctrl+Alt+R`):**
+   - Bấm nút hoặc phím tắt để bắt đầu/dừng ghi hình màn hình điện thoại bằng `scrcpy --no-window --record=<path>` (mặc định định dạng `.mkv` qua `--record-format=mkv` để an toàn dữ liệu ngay cả khi rớt mạng đột ngột, hoặc `.mp4` kết hợp tín hiệu dừng chuẩn `CTRL_BREAK_EVENT` trên Windows / `SIGINT` trên Linux để đóng header tệp hợp lệ).
+   - Lưu tại `Videos/VietDesk/Record-<timestamp>.mkv`, tùy chọn ghi kèm âm thanh hệ thống của điện thoại, hiển thị chấm đỏ trạng thái đang quay trên giao diện/Tray và mở nhanh thư mục chứa video sau khi dừng.
+3. **Biến điện thoại thành Webcam & Micro không dây (`Camera & Mic Bridge`):**
+   - Tận dụng khả năng truy cập camera trực tiếp của `scrcpy 5.0.1` trên Android 12+ (`--video-source=camera --camera-facing=back|front`, tùy chọn `--camera-size=1920x1080`, `--camera-fps=30`, `--camera-torch` bật đèn flash và `--audio-source=mic-camcorder`).
+   - Trên **Ubuntu**, hỗ trợ xuất thẳng vào thiết bị webcam ảo qua `--v4l2-sink=/dev/videoN` khi có `v4l2loopback`. Trên **Windows**, mở cửa sổ khung hình sạch không viền (`--window-borderless`) tối ưu để bắt nguồn trực tiếp vào OBS Virtual Camera hoặc dùng làm kính lúp/máy soi tài liệu bàn làm việc độ nét cao.
+
+### 6.7 Giám sát Thiết bị, Chế độ Thuyết trình & Thông báo Thông minh (v2.3)
+
+1. **Hiển thị Pin, Trạng thái sạc & Dung lượng trống (`Device Telemetry`):**
+   - Thăm dò nhẹ không chặn giao diện (mỗi `60 giây` khi phiên đang kết nối hoặc ngay khi mở cửa sổ chính, tự ngắt khi mất kết nối) qua `adb shell dumpsys battery` và `adb shell df -k /data`.
+   - Hiển thị `% pin`, biểu tượng đang sạc (`⚡`) và số GB trống ngay trên thẻ thiết bị và chú giải (tooltip) của biểu tượng Khay hệ thống; phát một thông báo nhắc nhẹ duy nhất khi pin điện thoại tụt xuống dưới `15%` và chưa cắm sạc.
+2. **Chế độ Thuyết trình / Tập trung tự động (`Auto DND`):**
+   - Khi người dùng bật tùy chọn *Tự bật Không làm phiền khi trình chiếu*, VietDesk đọc trạng thái `zen_mode` hiện tại của Android trước khi mở chế độ Slide/Laser trên Web Companion (hoặc khi mở cửa sổ trình chiếu màn hình ĐT), chuyển sang chế độ ưu tiên (`cmd notification set_dnd priority` / `on`), và đảm bảo **khôi phục đúng trạng thái DND ban đầu** ngay khi đóng phiên trình chiếu hoặc thoát ứng dụng.
+3. **Đồng bộ Thông báo Android lên Windows Toast & Trích xuất OTP nhanh (Opt-in):**
+   - Khi người dùng chủ động bật công tắc *Hiện thông báo ĐT trên máy tính*, một luồng thăm dò chu kỳ thưa (`3–5 giây`) đọc `adb shell dumpsys notification --noredact`, đối chiếu khóa định danh thông báo (`key` + `postTime`) để chỉ bắt thông báo mới phát sinh sau thời điểm bật và lọc theo danh sách ứng dụng quan tâm (Tin nhắn SMS, Điện thoại, Zalo, Ngân hàng...).
+   - Đẩy thông báo lên vùng thông báo góc màn hình Windows thông qua `Shell_NotifyIconW` (`NIF_INFO` balloon/toast thuần Win32, không cần thư viện ngoài).
+   - **Bắt mã OTP thông minh (`Smart OTP`):** Nếu nội dung thông báo khớp mẫu mã xác thực 4–8 chữ số đi kèm từ khóa ngữ cảnh (`OTP`, `mã xác thực`, `verification code`, `ma xac nhan`), cung cấp nút/lệnh *"Chép mã OTP mới nhất"* vào Clipboard riêng tư của Windows kèm bộ hẹn giờ tự dọn sạch sau `45 giây` nếu clipboard chưa bị ghi đè. Giao diện nêu rõ giới hạn: một số bản Android 15+ hoặc HyperOS có thể ẩn nội dung nhạy cảm (`REDACTED`) trên kênh ADB nếu chưa bật quyền tương ứng trên máy.
+
+### 6.8 Cầu nối USB → Wi‑Fi 1 chạm & Phụ kiện Web v2 (v2.4)
+
+1. **Chuyển nhanh từ Cáp USB sang Không dây 1 chạm (`USB-to-WiFi Bridge`):**
+   - Dành cho các dòng máy Android thiếu mục quét QR, lỗi ghép mã 6 số hoặc mạng Wi‑Fi công ty/trường học chặn gói quảng bá mDNS (`_adb-tls-connect._tcp`).
+   - Khi phát hiện điện thoại đang cắm cáp USB ở trạng thái `device`, VietDesk hiển thị nút **"⚡ Chuyển sang Wi‑Fi qua cáp USB"**: tự động truy vấn địa chỉ IPv4 giao diện `wlan0` của điện thoại (`ip -o -4 addr show wlan0`), kích hoạt cổng TCP/IP (`adb -s <usb_serial> tcpip 5555`), đợi thiết bị mở cổng rồi gọi `adb connect <ip>:5555` và chuyển phiên điều khiển sang không dây để người dùng rút cáp dùng ngay.
+2. **Phụ kiện Web thế hệ 2 (`Web Companion v2`):**
+   - **Sửa triệt để vòng đời HTTP trên Windows:** Đảm bảo máy chủ đọc xả hết phần thân gói tin theo `Content-Length` (trong ngưỡng an toàn) trước khi trả mã lỗi `401/403/413`, loại bỏ hoàn toàn lỗi ngắt kết nối sớm `ConnectionAbortedError (WinError 10053)` trên ngăn xếp TCP Windows.
+   - **Cử chỉ cảm ứng đa điểm trên Bàn rê Web:** Bổ sung nhận diện chạm 2 ngón kéo dọc để cuộn trang mượt (`wheel`), chạm 2 ngón nhấp chuột phải (`right_click`), và vuốt ngang 3 ngón để chuyển Màn hình ảo Windows (`desktop_left` / `desktop_right`).
+   - **Bộ phím tắt tùy biến theo Hồ sơ Ứng dụng (`App Macro Profiles`):** Cho phép chuyển nhanh bảng nút trên điện thoại giữa các hồ sơ: *Chung* (`Copy`, `Paste`, `Undo`, `Alt+Tab`, `Chụp vùng PC`), *Trình chiếu (PowerPoint/PDF)* và *Lập trình (VS Code / Terminal: Run, Toggle Terminal, Format, Search)*.
+
 ## 7. Tiến độ triển khai và nghiệm thu
 
 | Mốc | Kết quả cần xác nhận |
@@ -187,7 +238,9 @@ Khi người dùng bật chế độ **Phụ kiện Web (VietDesk Web Companion)
 | 3 · Ubuntu | Kiểm tra trên X11 và trên phiên Wayland thực tế. Kiểm tra đường chuyển mép khi InputCapture khả dụng và đường điều khiển thủ công khi portal không có hoặc bị từ chối. |
 | 4 · Lỗi và đóng gói | Thử mất Wi‑Fi khi đang giữ phím, khóa điện thoại, máy tính ngủ, ứng dụng bị tắt và thay đổi bố trí màn hình. Sau mỗi lỗi, chuột và bàn phím laptop dùng bình thường. Chỉ đóng gói Windows và Ubuntu sau khi những luồng tương ứng hoạt động trên máy thật. |
 | 5 · Cổng mép thông minh, HUD & Tiếng Việt (v1.1) | Kiểm tra vùng an toàn hai góc màn hình, lực cản mép, lắc chuột quay về, gán nút hông chuột (`Back`/`Recents`), phím tắt clipboard `Ctrl+Alt+V/C` và ô Soạn nhanh Tiếng Việt `F8` dán chuẩn dấu vào Zalo trên Redmi K70 Pro. |
-| 6 · Công cụ Zero-APK (v1.2 – v1.5) | Kiểm tra kệ thả link mở đúng app gốc trên Android, `Ctrl+Alt+S` chụp màn hình điện thoại vào clipboard máy tính < 1 giây, mở cửa sổ app riêng qua màn hình ảo scrcpy, luồng VietQR và tự khóa máy khi rời bàn. |
-| 7 · Phụ kiện Web hai chiều (v2.0) | Quét QR mở Touch Macro Deck, bút Laser trình chiếu slide và đầu đọc mã vạch từ trình duyệt điện thoại; kiểm tra hủy quyền truy cập ngay khi đóng phiên Web. |
+| 6 · Công cụ Zero-APK đợt 1 (v1.2 – v1.5) | Kiểm tra kệ thả link mở đúng app gốc trên Android, `Ctrl+Alt+S` chụp màn hình điện thoại vào clipboard máy tính < 1 giây, mở cửa sổ app riêng qua màn hình ảo scrcpy, luồng VietQR và tự khóa máy khi rời bàn. |
+| 7 · Phụ kiện Web hai chiều v1 & v2 (v2.0 – v2.4) | Mở Touch Macro Deck theo hồ sơ app, bút Laser trình chiếu slide, cuộn 2 ngón trên bàn rê và tải ảnh chụp từ trình duyệt điện thoại thẳng vào Clipboard Windows qua `adb reverse`; kiểm tra hủy quyền truy cập ngay khi đóng phiên Web và không phát sinh lỗi `WinError 10053`. |
+| 8 · Tệp/Ảnh hai chiều & Cầu nối USB→Wi‑Fi (v2.1 & v2.4) | Kiểm tra `Ctrl+Alt+D` lấy ảnh mới nhất từ ĐT vào Clipboard PC, `Ctrl+Alt+P` đẩy ảnh từ Clipboard PC sang thư viện ĐT, lấy tệp mới nhất từ `Download` và chuyển kết nối từ cáp USB sang Wi‑Fi 1 chạm khi tắt mDNS. |
+| 9 · Cầu nối Media & Tiện ích thông minh (v2.2 – v2.3) | Kiểm tra truyền âm thanh Opus không trễ tiếng, quay màn hình `.mkv` đóng tệp an toàn trên Windows, mở Camera điện thoại làm Webcam/Máy soi, hiển thị đúng `% pin` + dung lượng trống, tự bật/khôi phục DND khi thuyết trình và thông báo Toast/OTP tự xóa sau 45 giây. |
 
 Các phần chuyển trạng thái, chọn đoạn mép và xử lý clipboard có thể kiểm thử trước bằng thiết bị mô phỏng. Kiểm thử thật bắt đầu bằng Redmi K70 Pro và Windows, sau đó lặp lại trên Ubuntu. Không có kết quả thiết bị thật ở giai đoạn tài liệu này.

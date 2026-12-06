@@ -8,11 +8,14 @@ import re
 import secrets
 import socket
 import subprocess
+import time
 
 
 PAIRING = "_adb-tls-pairing._tcp"
 CONNECT = "_adb-tls-connect._tcp"
 GUID = re.compile(r"\[guid=([\w.-]+)\]")
+WLAN_INET_RE = re.compile(r"\bwlan\d*\b[^\n]*?\binet\s+(\d{1,3}(?:\.\d{1,3}){3})(?:/\d+)?")
+WLAN_ROUTE_RE = re.compile(r"\bdev\s+wlan\d*\b[^\n]*?\bsrc\s+(\d{1,3}(?:\.\d{1,3}){3})\b")
 
 
 def endpoint(value):
@@ -55,6 +58,39 @@ def qr_invitation():
 def online_from(devices):
     return {fields[0] for line in devices.splitlines()
             if len(fields := line.split()) >= 2 and fields[1] == "device"}
+
+
+def is_usb_serial(serial):
+    return (
+        isinstance(serial, str)
+        and bool(serial)
+        and ":" not in serial
+        and not serial.startswith("emulator-")
+        and not serial.endswith("." + CONNECT)
+        and not serial.endswith("." + PAIRING)
+    )
+
+
+def usb_devices(devices):
+    return sorted(serial for serial in online_from(devices) if is_usb_serial(serial))
+
+
+def usb_profile_guid(usb_serial):
+    cleaned = re.sub(r"[^A-Za-z0-9_-]", "-", str(usb_serial or "")).strip("-")[:80]
+    return f"adb-usb-{cleaned}" if cleaned else ""
+
+
+def extract_wifi_ip(output):
+    text = output or ""
+    for pattern in (WLAN_INET_RE, WLAN_ROUTE_RE):
+        for match in pattern.finditer(text):
+            candidate = match.group(1)
+            try:
+                endpoint(f"{candidate}:5555")
+                return candidate
+            except ValueError:
+                continue
+    return None
 
 
 def mdns_serial(item):
@@ -165,6 +201,37 @@ class Adb:
             return wireless_transports(devices, self.services())
         except (RuntimeError, subprocess.TimeoutExpired):
             return connected
+
+    def connected_usb(self):
+        return usb_devices(self.run("devices"))
+
+    def bridge_usb_to_wifi(self, usb_serial, port=5555, retries=5, retry_delay=0.55):
+        if not is_usb_serial(usb_serial):
+            raise ValueError("Chọn một thiết bị Android đang cắm cáp USB.")
+        port_num = int(port)
+        if not 1024 <= port_num <= 65535:
+            raise ValueError("Cổng TCP/IP ADB phải nằm trong khoảng 1024–65535.")
+        probe = (
+            "ip -o -4 addr show wlan0 2>/dev/null; "
+            "ip -o -4 addr show wlan1 2>/dev/null; "
+            "ip route get 1.1.1.1 2>/dev/null"
+        )
+        ip_out = self.run("shell", probe, serial=usb_serial, timeout=6)
+        host = extract_wifi_ip(ip_out)
+        if not host:
+            raise RuntimeError("Điện thoại chưa kết nối cùng mạng Wi-Fi nội bộ.")
+        target = endpoint(f"{host}:{port_num}")
+        self.run("tcpip", str(port_num), serial=usb_serial, timeout=10)
+        for attempt in range(max(1, int(retries))):
+            if retry_delay > 0:
+                time.sleep(retry_delay if attempt else min(0.3, retry_delay))
+            try:
+                self.run("connect", target, timeout=6)
+            except (RuntimeError, subprocess.TimeoutExpired):
+                pass
+            if target in online_from(self.run("devices")):
+                return target
+        raise RuntimeError("Đã bật cổng không dây qua USB nhưng chưa kết nối được tới " + target)
 
     def close(self):
         if self.started:
