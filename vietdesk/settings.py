@@ -142,6 +142,10 @@ def read():
     return _sanitize_state(saved)
 
 
+def saved_profiles(saved):
+    return _sanitize_state(saved).get("devices", {})
+
+
 def write(settings):
     path = location()
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)

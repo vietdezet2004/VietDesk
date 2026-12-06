@@ -95,7 +95,8 @@ def describe_connection_stage(
             f"Đã ghép · Thiếu quyền điều khiển ({name})",
             theme.DANGER_BG,
             "Laptop đã thấy điện thoại nhưng chưa mở được kênh chuột/phím. Bước còn thiếu: mở khóa màn hình Redmi "
-            "và bật cả 'Gỡ lỗi không dây' lẫn 'Gỡ lỗi USB (Cài đặt bảo mật)' trong Tùy chọn nhà phát triển, rồi bấm Dùng thiết bị này.",
+            "và bật Gỡ lỗi không dây cùng Gỡ lỗi USB (Cài đặt bảo mật) trong Tùy chọn nhà phát triển. "
+            + ("Sau đó chọn Dùng thiết bị này." if current_model else "Sau đó chọn Kết nối lại."),
         )
     if current_model:
         return (
@@ -184,6 +185,8 @@ class App:
         self.monitor_missing = False
         self.probe_highlight = None
         self.saved = settings.read()
+        self.selected_saved_guid = settings.active_guid(self.saved)
+        self.saved_device_guids = ()
         self.hud = None
         self.compose = None
         self.wayland = sys.platform == "linux" and (
@@ -359,7 +362,7 @@ class App:
     def _target_guid(self):
         if self.current:
             return self.current.guid
-        return settings.active_guid(self.saved)
+        return self.selected_saved_guid or settings.active_guid(self.saved)
 
     def _persist_current_preferences(self, last_endpoint=None):
         guid = self._target_guid()
@@ -382,6 +385,7 @@ class App:
             notif_sync=bool(self.notif_sync_var.get()),
             last_endpoint=endpoint_val,
         )
+        self.selected_saved_guid = guid
         with suppress(OSError):
             settings.write(self.saved)
 
@@ -729,7 +733,7 @@ class App:
 
     def _update(self):
         connected = bool((self.session and not self.session.closed.is_set()) or self.preview_process)
-        saved_guid = settings.active_guid(self.saved)
+        saved_guid = self.selected_saved_guid or settings.active_guid(self.saved)
         has_saved = settings.valid_guid(saved_guid)
         saved_profile = settings.get_profile(self.saved, saved_guid) if has_saved else settings.DEFAULT_PROFILE
         saved_model = str(saved_profile.get("model", "Android"))[:32]
@@ -761,6 +765,7 @@ class App:
             self.device_label.set(f"Thiết bị đã nhớ · {saved_model}")
         else:
             self.device_label.set("Chưa có điện thoại nào được ghép nối")
+        self._update_saved_device_picker(saved_guid, connected)
 
         badge = self.telemetry.badge_text() if connected else ""
         self.telemetry_var.set(badge)
@@ -1045,6 +1050,8 @@ class App:
             if code is not None:
                 self.preview_process = self.preview_input_denied = None
                 self._pause_portal_for_preview(False)
+                if not self.session:
+                    self._release_saved_device()
                 status = (f"scrcpy đã kết thúc (mã {code}). Kiểm tra kết nối với điện thoại."
                           if code else "Cửa sổ điện thoại đã đóng.")
                 self.status.set(PREVIEW_PERMISSION_GUIDE if denied else status)
@@ -1093,6 +1100,7 @@ class App:
             self.paired_only = True
             if settings.valid_guid(paired_guid):
                 self.saved = settings.update_profile(self.saved, paired_guid)
+                self.selected_saved_guid = paired_guid
                 with suppress(OSError):
                     settings.write(self.saved)
             self._show_pair_recovery()
@@ -1125,8 +1133,43 @@ class App:
                 guid = candidate
         return Device(serial, name[:100] or "Android", guid)
 
+    def _update_saved_device_picker(self, selected_guid, connected):
+        profiles = settings.saved_profiles(self.saved)
+        row = self.saved_device_row
+        if connected or len(profiles) < 2:
+            if row.winfo_manager():
+                row.pack_forget()
+            return
+        self.saved_device_guids = tuple(profiles)
+        labels = tuple(f"{index}. {profile['model'][:32]}"
+                       for index, profile in enumerate(profiles.values(), 1))
+        combo = self.saved_device_combo
+        if tuple(combo.cget("values")) != labels:
+            combo.configure(values=labels)
+        if selected_guid in profiles:
+            index = self.saved_device_guids.index(selected_guid)
+            if combo.current() != index:
+                combo.current(index)
+        combo.configure(state="disabled" if self.busy else "readonly")
+        if not row.winfo_manager():
+            row.pack(fill="x", before=self.device_hint_label, pady=(7, 4))
+
+    def on_saved_device_selected(self, _event=None):
+        if self.busy or self.session or self.preview_process:
+            return
+        index = self.saved_device_combo.current()
+        if not 0 <= index < len(self.saved_device_guids):
+            return
+        self.selected_saved_guid = self.saved_device_guids[index]
+        self.current = None
+        self.paired_only = self.session_failed = False
+        self._apply_saved_profile(self.selected_saved_guid)
+        self._update()
+
     def connect_saved(self):
-        guid = settings.active_guid(self.saved)
+        if self.busy or self.session or self.preview_process:
+            return
+        guid = self.selected_saved_guid or settings.active_guid(self.saved)
         if not settings.valid_guid(guid):
             return
         self._apply_saved_profile(guid)
@@ -1138,12 +1181,19 @@ class App:
 
         def work():
             adb = self._start_adb()
-            found = self._resolve(adb, guid, time.monotonic() + 6)
-            if found:
-                return found
-            if last_endpoint:
-                with suppress(ValueError, RuntimeError, subprocess.TimeoutExpired):
-                    return self._device(adb, adb.connect(last_endpoint))
+            with suppress(OSError, RuntimeError, subprocess.TimeoutExpired):
+                found = self._resolve(adb, guid, time.monotonic() + 3)
+                if found:
+                    return found
+            discovered = ""
+            with suppress(OSError, RuntimeError, subprocess.TimeoutExpired):
+                discovered = adb.discovered_endpoint(guid)
+            for address in dict.fromkeys((discovered, last_endpoint)):
+                if address:
+                    with suppress(ValueError, OSError, RuntimeError, subprocess.TimeoutExpired):
+                        device = self._device(adb, adb.connect(address))
+                        if device.guid == guid:
+                            return device
             return None
 
         def done(device):
@@ -1321,6 +1371,11 @@ class App:
             self.capture = None
         self._refresh_monitor_choices(preserve_saved=True)
         serial = self.current.serial
+        if settings.valid_guid(self.current.guid):
+            saved_endpoint = None
+            with suppress(ValueError):
+                saved_endpoint = endpoint(serial)
+            self._persist_current_preferences(last_endpoint=saved_endpoint)
         side = self.side.get()
         want_autosync = self._effective_autosync()
         input_denied = threading.Event() if self.wayland else None
@@ -1381,12 +1436,7 @@ class App:
             self.low_batt_tracker.reset()
             self.next_telemetry_at = 0.0
             self.next_notif_at = time.monotonic() + 1.5
-            if settings.valid_guid(self.current.guid):
-                ep = ""
-                with suppress(ValueError):
-                    ep = endpoint(self.current.serial)
-                self._persist_current_preferences(last_endpoint=ep if ep else None)
-                self.pairing.grid_remove()
+            self.pairing.grid_remove()
             if self.monitor_missing:
                 self.status.set(
                     "Đã kết nối điện thoại. Cổng mép tạm dừng vì màn hình đã chọn đang ngắt kết nối."
@@ -1888,7 +1938,6 @@ class App:
 
         def done(device):
             self._show_pairing_result(device)
-            self._persist_current_preferences(last_endpoint=device.serial)
             self.status.set(f"Đã chuyển sang không dây ({device.serial})! Bạn có thể rút cáp USB.")
             self.use_device()
 
@@ -2062,7 +2111,13 @@ class App:
         self.active = False
         session, window = self.session, self.preview_process
         self.session = self.preview_process = self.preview_input_denied = None
+        self._release_saved_device()
         return session, window
+
+    def _release_saved_device(self):
+        if self.current and self.current.guid in settings.saved_profiles(self.saved):
+            self.selected_saved_guid = self.current.guid
+            self.current = None
 
     @staticmethod
     def _close_running(session, window):

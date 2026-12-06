@@ -6,7 +6,7 @@ import threading
 import unittest
 from unittest.mock import Mock, patch
 
-from vietdesk.adb import endpoint, qr_invitation, select_transport, services_from, wireless_transports
+from vietdesk.adb import Adb, endpoint, qr_invitation, select_transport, services_from, wireless_transports
 from vietdesk import protocol as wire
 from vietdesk.session import Session
 
@@ -37,6 +37,16 @@ class PairingTests(unittest.TestCase):
         for bad in ("example.com:1234", "127.0.0.1:1234", "8.8.8.8:53", "192.168.1.7:0"):
             with self.subTest(bad=bad), self.assertRaises(ValueError):
                 endpoint(bad)
+
+    def test_discovery_returns_only_a_unique_address_for_the_saved_device(self):
+        adb = Adb.__new__(Adb)
+        adb.services = Mock(return_value=services_from(
+            "adb-phone-suffix _adb-tls-connect._tcp. 192.168.1.7:41100\n"
+            "adb-other-suffix _adb-tls-connect._tcp. 192.168.1.8:41100"))
+        self.assertEqual(adb.discovered_endpoint("adb-phone"), "192.168.1.7:41100")
+        adb.services.return_value.extend(services_from(
+            "adb-phone-duplicate _adb-tls-connect._tcp. 192.168.1.9:42200"))
+        self.assertEqual(adb.discovered_endpoint("adb-phone"), "")
 
     def test_lists_connected_wireless_devices_without_duplicating_mdns_alias(self):
         discovered = services_from("adb-redmi-X _adb-tls-connect._tcp 192.168.1.9:40001")

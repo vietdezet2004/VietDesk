@@ -8,7 +8,7 @@ import unittest
 from unittest.mock import Mock
 
 from vietdesk.actions import AndroidActions, safe_link
-from vietdesk.app import App
+from vietdesk.app import App, Device
 from vietdesk.preview import _watch_input_permission, command
 from vietdesk.session import Session
 from vietdesk.settings import get_profile, update_profile
@@ -162,11 +162,15 @@ class ConfirmTargetTests(unittest.TestCase):
                 app = App.__new__(App)
                 address = "192.168.1.20:32100"
                 app.saved = update_profile({}, "adb-expected-phone", last_endpoint=address)
+                app.selected_saved_guid = ""
+                app.busy = False
+                app.session = app.preview_process = None
                 app.cancel = threading.Event()
                 app.status = Mock()
                 app._apply_saved_profile = Mock()
                 app._resolve = Mock(return_value=None)
                 app._start_adb = Mock()
+                app._start_adb.return_value.discovered_endpoint.return_value = ""
                 app._start_adb.return_value.connect.return_value = address
                 app._start_adb.return_value.run.side_effect = ("Android fixture", reported_guid)
                 app._show_pair_recovery = Mock()
@@ -179,6 +183,44 @@ class ConfirmTargetTests(unittest.TestCase):
                 else:
                     app.use_device.assert_not_called()
                     app._show_pair_recovery.assert_called_once_with()
+
+    def test_reconnect_uses_selected_profile_at_new_discovered_address(self):
+        app = App.__new__(App)
+        old_address, new_address = "192.168.1.20:32100", "192.168.1.25:45700"
+        saved = update_profile({}, "adb-first-phone", last_endpoint=old_address)
+        app.saved = update_profile(saved, "adb-second-phone")
+        app.selected_saved_guid = "adb-first-phone"
+        app.busy = False
+        app.session = app.preview_process = None
+        app.cancel = threading.Event()
+        app.status = Mock()
+        app._apply_saved_profile = Mock()
+        app._resolve = Mock(side_effect=RuntimeError("mDNS fixture"))
+        adb = Mock()
+        adb.discovered_endpoint.return_value = new_address
+        adb.connect.return_value = new_address
+        adb.run.side_effect = ("Android fixture", "adb-first-phone")
+        app._start_adb = Mock(return_value=adb)
+        app._show_pairing_result = Mock()
+        app.use_device = Mock()
+        app._submit = lambda work, done: done(work())
+
+        app.connect_saved()
+
+        app._apply_saved_profile.assert_called_once_with("adb-first-phone")
+        adb.discovered_endpoint.assert_called_once_with("adb-first-phone")
+        adb.connect.assert_called_once_with(new_address)
+        adb.pair.assert_not_called()
+        app.use_device.assert_called_once_with()
+
+    def test_disconnected_profile_drops_stale_transport_and_keeps_preferences(self):
+        app = App.__new__(App)
+        app.saved = update_profile({}, "adb-first-phone", side="left")
+        app.current = Device("192.168.1.20:32100", "Android fixture", "adb-first-phone")
+        app._release_saved_device()
+        self.assertIsNone(app.current)
+        self.assertEqual(app.selected_saved_guid, "adb-first-phone")
+        self.assertEqual(get_profile(app.saved, app.selected_saved_guid)["side"], "left")
 
     def test_usb_switch_refuses_to_pick_first_of_multiple_phones(self):
         app = App.__new__(App)

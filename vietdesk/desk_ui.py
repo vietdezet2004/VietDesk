@@ -435,6 +435,11 @@ def _device(app, parent):
     app.telemetry_label = _wrapped(frame, textvariable=app.telemetry_var)
     app.device_hint_label = _wrapped(frame, textvariable=app.hint_var)
     app.device_hint_label.pack_configure(pady=(4, 0))
+    app.saved_device_row = ttk.Frame(frame, style="Card.TFrame")
+    _label(app.saved_device_row, "Máy đã lưu", style="Strong.Card.TLabel").pack(anchor="w")
+    app.saved_device_combo = ttk.Combobox(app.saved_device_row, state="readonly", width=12)
+    app.saved_device_combo.pack(fill="x", pady=(4, 0))
+    app.saved_device_combo.bind("<<ComboboxSelected>>", app.on_saved_device_selected)
     app.remembered_button = _RoundedButton(frame, text="Kết nối lại điện thoại", command=app.connect_saved,
                                             style="Tile.TButton")
     app.confirm = _RoundedButton(frame, text="Dùng thiết bị này", command=app.use_device, style="Accent.TButton")

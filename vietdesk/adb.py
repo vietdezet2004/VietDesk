@@ -107,6 +107,11 @@ def wireless_transports(devices, discovered):
     return sorted(connected)
 
 
+def _services_for_guid(discovered, guid):
+    return [item for item in discovered if guid and item.kind == CONNECT
+            and (item.name == guid or item.name.startswith(guid + "-"))]
+
+
 def select_transport(devices, guid, discovered, manual=""):
     """Only use a GUID linked to this pairing or an endpoint chosen by the user."""
     online = online_from(devices)
@@ -117,8 +122,7 @@ def select_transport(devices, guid, discovered, manual=""):
         return next(iter(matches)) if len(matches) == 1 else None
     if not guid:
         return None
-    services = [item for item in discovered if item.kind == CONNECT
-                and (item.name == guid or item.name.startswith(guid + "-"))]
+    services = _services_for_guid(discovered, guid)
     hosts = {item.address for item in services}
     candidates = {serial for serial in online if serial == guid + "." + CONNECT}
     for item in services:
@@ -195,6 +199,10 @@ class Adb:
 
     def resolve(self, guid):
         return select_transport(self.run("devices"), guid, self.services())
+
+    def discovered_endpoint(self, guid):
+        addresses = {service.address for service in _services_for_guid(self.services(), guid)}
+        return next(iter(addresses)) if len(addresses) == 1 else ""
 
     def connected_wireless(self):
         devices = self.run("devices")

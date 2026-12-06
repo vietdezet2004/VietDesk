@@ -43,6 +43,12 @@ sh ./setup-ubuntu.sh
 4. Trong **Bàn làm việc**, chọn **Bên trái** hoặc **Bên phải**. Kéo hình điện thoại để đặt vạch chuyển chuột. Giữ chuột một nhịp ở mép đã chọn để sang điện thoại. Nhấn **F12** hoặc lắc nhanh chuột trái–phải để về laptop.
 5. Muốn chia sẻ văn bản, bật **Chia sẻ văn bản tự động** trong mục **Sao chép và dán**. Cài đặt được lưu riêng cho từng điện thoại.
 
+### Dùng lại điện thoại đã ghép
+
+Mở **Thiết bị → Kết nối lại**. Nếu đã lưu nhiều máy, chọn đúng máy trong danh sách **Máy đã lưu** trước khi kết nối. VietDesk khôi phục màn hình, mép chuyển chuột và các tùy chọn của máy đó. Khi IP hoặc cổng thay đổi, VietDesk thử tìm lại đúng thiết bị trong mạng nội bộ.
+
+Nếu VietDesk chưa tìm được máy, bật lại **Gỡ lỗi không dây** và kiểm tra hai máy đang ở cùng Wi‑Fi. Bạn có thể nhập **IP:cổng kết nối** mới trong tab **Đã ghép / USB** để kết nối bằng quyền đã ghép. Ghép lại bằng QR hoặc mã sáu số khi điện thoại yêu cầu cấp quyền mới.
+
 <details>
 <summary>Điện thoại đã ghép nhưng chưa kết nối được</summary>
 
