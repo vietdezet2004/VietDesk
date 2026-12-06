@@ -29,6 +29,11 @@ from . import desk_ui, preview, settings, theme
 
 
 OTP_LIFETIME = 45
+PREVIEW_GUIDE = "Bấm, kéo, cuộn hoặc gõ trực tiếp trong cửa sổ điện thoại. Chuột phải để quay lại."
+PREVIEW_PERMISSION_GUIDE = (
+    "Android đang chặn chuột và bàn phím. Trên Redmi/HyperOS, bật Gỡ lỗi USB (Cài đặt bảo mật) "
+    "trong Tùy chọn nhà phát triển, rồi mở lại cửa sổ điều khiển."
+)
 
 
 @dataclass(frozen=True)
@@ -149,6 +154,7 @@ class App:
         self.capture = None
         self.clip_sync = None
         self.preview_process = None
+        self.preview_input_denied = None
         self.media = MediaBridge()
         self.dnd_guard = DndGuard()
         self.notif_poller = NotificationPoller()
@@ -297,7 +303,7 @@ class App:
         latest_otp = getattr(self, "latest_otp", "")
         items = [
             ("Mở VietDesk", self.show_window),
-            (("Đóng màn hình điện thoại" if self.preview_process else "Hiện màn hình điện thoại"),
+            (("Đóng cửa sổ điện thoại" if self.preview_process else "Xem và điều khiển"),
              self.toggle_preview if self.current and not self.busy else None),
         ]
         if media is not None:
@@ -454,6 +460,8 @@ class App:
                 self.portal_delay.get() / 1000,
                 self.monitor_device,
             )
+        if self.preview_process:
+            return
         if self.test_mode_var.get():
             self._show_hud("test", "Đang thử cổng mép · Rê chuột vào vạch sáng để kiểm tra")
         elif self.session and not self.active:
@@ -760,7 +768,7 @@ class App:
         if sys.platform == "win32":
             self.monitor_combo.configure(state="disabled" if self.busy else "readonly")
             self.refresh_mon_btn.configure(state="disabled" if self.busy else "normal")
-            self.test_check.configure(state="disabled" if self.busy else "normal")
+            self.test_check.configure(state="disabled" if self.busy or self.preview_process else "normal")
             self.notif_sync_check.configure(state="disabled" if self.busy else "normal")
         self.auto_dnd_check.configure(state="disabled" if self.busy else "normal")
 
@@ -823,7 +831,7 @@ class App:
         for button in self.android_tools:
             button.configure(state="normal" if can_media else "disabled")
         self.preview_button.configure(
-            text="Đóng màn hình điện thoại" if self.preview_process else "Xem điện thoại",
+            text="Đóng cửa sổ điện thoại" if self.preview_process else "Xem và điều khiển",
             state="normal" if can_media else "disabled",
         )
         self.audio_button.configure(
@@ -1007,13 +1015,19 @@ class App:
         if self.latest_otp and time.monotonic() >= self.otp_deadline:
             self.latest_otp = ""
             self._update()
-        if self.preview_process and self.preview_process.poll() is not None:
-            code = self.preview_process.returncode
-            self.preview_process = None
-            self._pause_portal_for_preview(False)
-            self.status.set("Cửa sổ màn hình điện thoại đã đóng."
-                            if not code else f"scrcpy đã kết thúc (mã {code}). Kiểm tra kết nối với điện thoại.")
-            self._update()
+        if self.preview_process:
+            denied = self.preview_input_denied is not None and self.preview_input_denied.is_set()
+            code = self.preview_process.poll()
+            if code is not None:
+                self.preview_process = self.preview_input_denied = None
+                self._pause_portal_for_preview(False)
+                status = (f"scrcpy đã kết thúc (mã {code}). Kiểm tra kết nối với điện thoại."
+                          if code else "Cửa sổ điện thoại đã đóng.")
+                self.status.set(PREVIEW_PERMISSION_GUIDE if denied else status)
+                self._update()
+            elif denied:
+                self.preview_input_denied = None
+                self.status.set(PREVIEW_PERMISSION_GUIDE)
         if self.web and self.web.expired():
             self.close_web_companion()
             self.status.set("Phiên Phụ kiện Web đã hết hạn.")
@@ -1285,6 +1299,9 @@ class App:
         serial = self.current.serial
         side = self.side.get()
         want_autosync = self._effective_autosync()
+        input_denied = threading.Event() if self.wayland else None
+        screen_off = bool(self.screen_off_var.get())
+        with_audio = bool(self.preview_audio_var.get())
         self.generation += 1
         generation = self.generation
 
@@ -1292,19 +1309,12 @@ class App:
             self.inbox.put((name, (generation, value)))
 
         def work():
-            executable, server, scrcpy = runtime()
+            bundle = runtime()
             if self.wayland:
-                env = self.adb.env | {
-                    "ADB": str(executable),
-                    "ADB_SERVER_SOCKET": f"tcp:127.0.0.1:{self.adb.port}",
-                    "SCRCPY_SERVER_PATH": str(server),
-                }
-                window = subprocess.Popen(
-                    [str(scrcpy), "--serial=" + serial, "--no-video", "--no-audio", "--mouse=uhid",
-                     "--keyboard=uhid", "--no-clipboard-autosync", "--window-title=VietDesk - Android"],
-                    stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env,
-                )
+                window = preview.launch(self.adb, bundle, serial, screen_off=screen_off,
+                                        audio=with_audio, input_denied=input_denied)
                 return None, None, window
+            _, server, _ = bundle
             if sys.platform == "win32":
                 from .win_input import WindowsInput as Capture
             else:
@@ -1326,6 +1336,7 @@ class App:
                 self.status.set("Android vừa ngắt phiên ngay sau khi mở. Hãy kiểm tra lại kết nối rồi thử lại.")
                 return
             self.session, self.preview_process = session, window
+            self.preview_input_denied = input_denied
             if session:
                 session.set_clipboard_paused(bool(self.clip_paused_var.get()))
             self.session_failed = False
@@ -1360,7 +1371,7 @@ class App:
                 self.status.set("Đã kết nối. Đẩy chuột vào cổng mép để sang điện thoại.")
                 self._show_hud("locked" if self.mouse_locked_var.get() else "ready")
             else:
-                self.status.set("Dùng cửa sổ điều khiển scrcpy để thao tác Android.")
+                self.status.set(PREVIEW_GUIDE)
 
         def discard(result):
             if not isinstance(result, Exception):
@@ -1374,10 +1385,10 @@ class App:
             self.capture.switch()
 
     def _pause_portal_for_preview(self, suspended):
-        if self.capture and sys.platform == "win32":
+        if self.capture:
             self.capture.suspend_for_preview(suspended)
-            if suspended and self.hud:
-                self.hud.close()
+        if suspended and self.hud:
+            self.hud.close()
 
     def toggle_preview(self, package=None):
         if self.busy or not self.current or not self.adb:
@@ -1392,15 +1403,17 @@ class App:
         self._pause_portal_for_preview(True)
         adb, serial = self.adb, self.current.serial
         generation = self.generation
+        input_denied = threading.Event()
         screen_off = bool(self.screen_off_var.get()) and not package
         with_audio = bool(self.preview_audio_var.get())
 
         def work():
             try:
                 return preview.launch(
-                    adb, runtime(), serial, screen_off=screen_off, package=package, audio=with_audio
+                    adb, runtime(), serial, screen_off=screen_off, package=package, audio=with_audio,
+                    input_denied=input_denied,
                 )
-            except (OSError, RuntimeError) as error:
+            except (OSError, RuntimeError, ValueError) as error:
                 return error
 
         def done(result):
@@ -1412,7 +1425,8 @@ class App:
                 self.executor.submit(self._close_running, None, result)
                 return
             self.preview_process = result
-            self.status.set("Đang mở màn hình điện thoại. Cổng mép tạm dừng trong lúc cửa sổ mở.")
+            self.preview_input_denied = input_denied
+            self.status.set(PREVIEW_GUIDE)
 
         def discard(result):
             if not isinstance(result, Exception):
@@ -2023,7 +2037,7 @@ class App:
                 self.capture = None
         self.active = False
         session, window = self.session, self.preview_process
-        self.session = self.preview_process = None
+        self.session = self.preview_process = self.preview_input_denied = None
         return session, window
 
     @staticmethod

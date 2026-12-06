@@ -59,11 +59,13 @@ sh ./setup-ubuntu.sh
 | Chia sẻ chuột, phím và văn bản | Bản đồ vị trí điện thoại, vạch chuyển chuột, HUD, khóa chuột ở laptop và clipboard hai chiều. |
 | Nhập tiếng Việt | Mở **Gõ tiếng Việt** bằng **F8**, soạn với bộ gõ laptop rồi dùng **Gửi và dán**. |
 | Gửi tệp và ảnh | **Chuyển tệp** mở kệ trao đổi hai chiều. Có thể gửi liên kết hoặc tệp, đẩy ảnh clipboard, lấy ảnh mới nhất và lấy tệp tải xuống. |
-| Xem màn hình và phương tiện | Xem hoặc chụp màn hình Android, mở riêng ứng dụng, nghe âm thanh, quay màn hình và dùng camera điện thoại trên thiết bị hỗ trợ. |
+| Xem màn hình và phương tiện | Mở **Xem và điều khiển** để bấm, kéo, cuộn và gõ trực tiếp trong cửa sổ Android. Có thể chụp hoặc quay màn hình, mở riêng ứng dụng, nghe âm thanh và dùng camera trên thiết bị hỗ trợ. |
 | Điều khiển laptop từ Android | **Điều khiển laptop** mở Phụ kiện Web với bàn rê đa điểm, phím trình chiếu, bút laser và gửi ảnh. |
 | Theo dõi điện thoại | Xem pin và dung lượng trống. Trong **Cài đặt**, có thể bật Không làm phiền khi trình chiếu hoặc nhận thông báo Android và gợi ý OTP. |
 
 Với clipboard chung, dùng **Tạm dừng chia sẻ** trước khi sao chép OTP hoặc mật khẩu. Thông báo Windows chỉ báo có thông báo mới dù đã bật theo dõi nội dung để nhận diện OTP. Phụ kiện Web đi qua đường hầm ADB và dùng mã mời một lần. [Quyền riêng tư và dữ liệu lưu cục bộ](SECURITY.md)
+
+Trong cửa sổ điện thoại, bấm chuột phải để **Quay lại** và bấm nút giữa để về **Màn hình chính**. Cổng mép tạm dừng trong lúc cửa sổ mở và trở về trạng thái trước đó khi đóng. Nếu Redmi hoặc HyperOS hiển thị hình nhưng không nhận chuột hay bàn phím, kiểm tra **Gỡ lỗi USB (Cài đặt bảo mật)** trong Tùy chọn nhà phát triển rồi mở lại cửa sổ. [Hướng dẫn scrcpy](https://github.com/Genymobile/scrcpy/blob/master/FAQ.md#mouse-and-keyboard-do-not-work)
 
 ### Phím tắt trên Windows
 

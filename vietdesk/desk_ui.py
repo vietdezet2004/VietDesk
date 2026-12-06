@@ -466,7 +466,7 @@ def _tools(app, parent):
     _heading(quick, "Dùng nhanh").pack(anchor="w", pady=(0, 5))
     actions = ttk.Frame(quick, style="Card.TFrame")
     actions.pack(fill="x")
-    specs = [("Xem điện thoại", app.toggle_preview), ("Gõ tiếng Việt · F8", app.open_compose)]
+    specs = [("Xem và điều khiển", app.toggle_preview), ("Gõ tiếng Việt · F8", app.open_compose)]
     if sys.platform == "win32":
         specs.extend((
             ("Chuyển tệp", app.open_shelf), ("Điều khiển laptop", app.open_web_companion),
@@ -477,7 +477,7 @@ def _tools(app, parent):
     app.android_tools = buttons[2:]
     if app.wayland:
         app.compose_btn.grid_remove()
-        _wrapped(quick, "Wayland dùng cửa sổ scrcpy. Clipboard thủ công bằng Alt+C và Alt+V.")
+        _wrapped(quick, "Trên Wayland, dùng chuột và bàn phím trong cửa sổ điện thoại.")
 
     media = _card(parent)
     _heading(media, "Màn hình, âm thanh và camera").pack(anchor="w", pady=(0, 5))

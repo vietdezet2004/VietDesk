@@ -22,6 +22,7 @@ class X11Input:
         self.halt = threading.Event()
         self.toggle = threading.Event()
         self.block_portal = threading.Event()
+        self.preview_open = threading.Event()
         self.buttons = 0
         self.portal = Portal(portal_start, portal_delay)
         self.shake = Shake()
@@ -38,6 +39,13 @@ class X11Input:
 
     def set_session(self, session):
         self.session = session
+
+    def suspend_for_preview(self, suspended):
+        if suspended:
+            self.preview_open.set()
+        else:
+            self.preview_open.clear()
+        self.portal.since = None
 
     def configure(self, side, portal_start, portal_delay, monitor_device=""):
         self.side = side
@@ -59,6 +67,8 @@ class X11Input:
             self.toggle.set()
 
     def _enter(self, pointer):
+        if self.preview_open.is_set():
+            return
         if pointer.mask & (X.ShiftMask | X.ControlMask | X.Mod1Mask | X.Mod4Mask |
                            X.Button1Mask | X.Button2Mask | X.Button3Mask):
             return
@@ -113,7 +123,7 @@ class X11Input:
                 if switch:
                     self.toggle.clear()
                 if self.active:
-                    if switch:
+                    if switch or self.preview_open.is_set():
                         self._exit()
                         continue
                     while self.active and self.display.pending_events():
@@ -137,6 +147,7 @@ class X11Input:
                         not self.locked
                         and not self.test_mode
                         and not self.block_portal.is_set()
+                        and not self.preview_open.is_set()
                         and now >= self.rearm_at
                         and at_edge
                         and inside_portal(point.root_y, 0, self.geometry.height, self.portal.start)

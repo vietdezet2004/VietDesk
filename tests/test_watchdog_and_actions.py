@@ -1,5 +1,6 @@
 """Regression tests for the Windows rollout without a connected phone."""
 
+from io import BytesIO
 import shlex
 import subprocess
 import threading
@@ -8,7 +9,7 @@ from unittest.mock import Mock
 
 from vietdesk.actions import AndroidActions, safe_link
 from vietdesk.app import App
-from vietdesk.preview import command
+from vietdesk.preview import _watch_input_permission, command
 from vietdesk.session import Session
 from vietdesk.settings import get_profile, update_profile
 
@@ -104,6 +105,10 @@ class ActionsTests(unittest.TestCase):
     def test_preview_uses_supported_flags_and_validated_virtual_display_package(self):
         argv = command("scrcpy.exe", "redmi", screen_off=True)
         self.assertIn("--mouse=sdk", argv)
+        self.assertIn("--keyboard=sdk", argv)
+        self.assertIn("--no-mouse-hover", argv)
+        self.assertIn("--mouse-bind=bhsn:++++", argv)
+        self.assertNotIn("--no-control", argv)
         self.assertIn("--turn-screen-off", argv)
         self.assertIn("--stay-awake", argv)
         self.assertIn("--no-clipboard-autosync", argv)
@@ -113,6 +118,13 @@ class ActionsTests(unittest.TestCase):
         self.assertNotIn("--no-clipboard-autosync", app)
         with self.assertRaises(ValueError):
             command("scrcpy.exe", "redmi", package="foo;id")
+
+    def test_preview_diagnostics_reports_permission_denial_only_once(self):
+        stderr = BytesIO(b"fixture: startup\nrequires INJECT_EVENTS permission\nrequires INJECT_EVENTS permission\n")
+        blocked = Mock()
+        _watch_input_permission(stderr, blocked)
+        blocked.set.assert_called_once_with()
+        self.assertTrue(stderr.closed)
 
     def test_new_device_does_not_share_clipboard_before_opt_in(self):
         self.assertFalse(get_profile({}, "adb-fresh-phone")["shared_clipboard"])
