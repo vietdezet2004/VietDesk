@@ -8,6 +8,7 @@ import sys
 import tempfile
 
 from .adb import endpoint
+from .actions import PACKAGE_NAME
 
 
 LAYOUT_VERSION = 2
@@ -23,6 +24,9 @@ DEFAULT_PROFILE = {
     "preview_audio": False,
     "auto_dnd": False,
     "notif_sync": False,
+    "auto_reconnect": False,
+    "prefer_usb": False,
+    "pinned_apps": (),
     "last_endpoint": "",
 }
 
@@ -62,6 +66,10 @@ def sanitize_profile(raw):
         last_endpoint = endpoint(str(raw.get("last_endpoint") or ""))
     except ValueError:
         last_endpoint = ""
+    pins = raw.get("pinned_apps")
+    pinned_apps = tuple(dict.fromkeys(package for package in pins if isinstance(package, str)
+                                     and len(package) <= 250 and PACKAGE_NAME.fullmatch(package)))[:8] \
+        if isinstance(pins, (tuple, list)) else ()
     return {
         "model": model,
         "monitor": monitor[:128],
@@ -73,6 +81,9 @@ def sanitize_profile(raw):
         "preview_audio": raw.get("preview_audio") is True,
         "auto_dnd": raw.get("auto_dnd") is True,
         "notif_sync": raw.get("notif_sync") is True,
+        "auto_reconnect": raw.get("auto_reconnect") is True,
+        "prefer_usb": raw.get("prefer_usb") is True,
+        "pinned_apps": pinned_apps,
         "last_endpoint": last_endpoint,
     }
 

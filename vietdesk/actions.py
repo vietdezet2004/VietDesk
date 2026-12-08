@@ -1,10 +1,12 @@
 """Explicit, device-scoped Android actions using the existing ADB session."""
 
+from dataclasses import dataclass
 import os
 from pathlib import Path, PurePosixPath
 import re
 import shlex
 import subprocess
+from tempfile import TemporaryDirectory
 import time
 from urllib.parse import quote, urlsplit
 
@@ -20,6 +22,20 @@ PHOTO_EXTS = (".jpg", ".jpeg", ".png", ".webp")
 TEMP_EXTS = (".part", ".tmp", ".crdownload", ".pending")
 PULL_MAX_BYTES = 200 * 1024 * 1024
 PHOTO_MAX_BYTES = 50 * 1024 * 1024
+RECENT_PHOTO_DIRS = (*PHOTO_DIRS, "/sdcard/DCIM/Screenshots", PICTURES.rstrip("/"))
+RECENT_DOWNLOAD_DIRS = (*DOWNLOAD_DIRS, DOWNLOADS.rstrip("/"))
+
+
+@dataclass(frozen=True)
+class RecentFile:
+    path: str
+    modified: int
+    size: int
+    photo: bool
+
+    @property
+    def name(self):
+        return PurePosixPath(self.path).name
 
 
 def valid_image_bytes(raw):
@@ -51,13 +67,13 @@ def _inside_allowed_roots(path_str, allowed_roots):
     return any(parent == root.rstrip("/") for root in allowed_roots)
 
 
-def parse_latest_entry(listing_text, allowed_roots, *, allowed_exts=None, max_bytes=PULL_MAX_BYTES):
+def _parse_file_listing(listing_text, allowed_roots, allowed_exts):
     candidates = []
     for raw_line in (listing_text or "").splitlines():
         parts = raw_line.split("\t", 2)
         if len(parts) != 3:
             continue
-        mtime_str, size_str, remote_path = parts[0].strip(), parts[1].strip(), parts[2].strip()
+        mtime_str, size_str, remote_path = parts
         try:
             mtime = int(mtime_str)
             size = int(size_str)
@@ -72,14 +88,37 @@ def parse_latest_entry(listing_text, allowed_roots, *, allowed_exts=None, max_by
         if allowed_exts and not any(lower.endswith(ext) for ext in allowed_exts):
             continue
         candidates.append((mtime, remote_path, size))
+    return sorted(candidates, key=lambda item: (item[0], item[1]), reverse=True)
+
+
+def parse_latest_entry(listing_text, allowed_roots, *, allowed_exts=None, max_bytes=PULL_MAX_BYTES):
+    candidates = _parse_file_listing(listing_text, allowed_roots, allowed_exts)
     if not candidates:
         raise RuntimeError("Không tìm thấy tệp phù hợp trên điện thoại.")
-    candidates.sort(key=lambda item: (item[0], item[1]), reverse=True)
     _mtime, newest_path, newest_size = candidates[0]
     if newest_size > max_bytes:
         limit_mb = max(1, max_bytes // (1024 * 1024))
         raise RuntimeError(f"Tệp mới nhất vượt giới hạn an toàn ({limit_mb} MB).")
     return newest_path, newest_size
+
+
+def _publish_with_unique_name(source, directory, name):
+    stem, suffix = os.path.splitext(name)
+    if re.fullmatch(r"(?i:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])", name.split(".")[0].rstrip()):
+        stem = "_" + stem
+    index = 1
+    while True:
+        filename = (stem if index == 1 else f"{stem} ({index})") + suffix
+        target = directory / filename
+        try:
+            if os.name == "nt":
+                source.rename(target)
+            else:
+                os.link(source, target)
+        except FileExistsError:
+            index += 1
+        else:
+            return target
 
 
 def safe_link(text):
@@ -138,6 +177,68 @@ class AndroidActions:
         self.shell("am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE",
                    "-d", "file://" + quote(target))
 
+    def push_batch_entry(self, path, cancelled):
+        source = Path(path).resolve(strict=True)
+        if not source.is_file():
+            raise ValueError("Chọn một tệp để gửi sang Android.")
+        if cancelled.is_set():
+            return False
+        self.shell("mkdir", "-p", DOWNLOADS)
+        temporary = self.shell("mktemp", DOWNLOADS + ".vietdesk-XXXXXXXX.part")
+        if not re.fullmatch(re.escape(DOWNLOADS) + r"\.vietdesk-[a-zA-Z0-9]+\.part", temporary):
+            raise RuntimeError("Android chưa tạo được tệp tạm.")
+        try:
+            self.run("push", str(source), temporary, timeout=120)
+            if cancelled.is_set():
+                return False
+            for index in range(1, 1001):
+                name = source.name if index == 1 else f"{source.stem} ({index}){source.suffix}"
+                target = DOWNLOADS + name
+                status = self.run("shell", "if [ ! -e " + shlex.quote(target) + " ] && [ ! -L "
+                                  + shlex.quote(target) + " ]; then mv -nT " + shlex.quote(temporary)
+                                  + " " + shlex.quote(target) + " && [ ! -e " + shlex.quote(temporary)
+                                  + " ] && printf saved; fi")
+                if status == "saved":
+                    try:
+                        self.scan(target)
+                    except (OSError, RuntimeError, subprocess.SubprocessError):
+                        pass
+                    return True
+                if cancelled.is_set():
+                    return False
+            raise RuntimeError("Không tìm được tên trống cho tệp trên Android.")
+        finally:
+            try:
+                self.shell("rm", "-f", temporary, timeout=3)
+            except (OSError, RuntimeError, subprocess.SubprocessError):
+                pass
+
+    def preview_photo(self, entry, cancelled):
+        from io import BytesIO
+
+        from PIL import Image, ImageOps
+
+        limit = 20 * 1024 * 1024
+        if cancelled.is_set() or not entry.photo or not 0 < entry.size <= limit:
+            return None
+        if self.shell("stat", "-c", "%Y\t%s", entry.path).split() != [str(entry.modified), str(entry.size)]:
+            return None
+        script = "[ ! -L " + shlex.quote(entry.path) + " ] && " + shlex.join(
+            ("head", "-c", str(limit + 1), entry.path)
+        )
+        reply = subprocess.run(self.adb.command("exec-out", script, serial=self.serial), capture_output=True,
+                               stdin=subprocess.DEVNULL, timeout=20, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                               env=self.adb.env, check=True)
+        if cancelled.is_set() or len(reply.stdout) != entry.size:
+            return None
+        with Image.open(BytesIO(reply.stdout)) as image:
+            if image.width * image.height > 45_000_000:
+                return None
+            image.thumbnail((360, 220))
+            output = BytesIO()
+            ImageOps.exif_transpose(image).convert("RGBA").save(output, "PNG")
+            return output.getvalue()
+
     def _upload_bytes(self, raw, directory, filename, error_message):
         self.shell("mkdir", "-p", directory)
         target = directory + filename
@@ -175,26 +276,62 @@ class AndroidActions:
             f"for d in {quoted_dirs}; do "
             "[ -d \"$d\" ] || continue; "
             f"ls -1t \"$d\" 2>/dev/null | head -n {int(limit)} | while IFS= read -r f; do "
-            "[ -f \"$d/$f\" ] && stat -c '%Y\t%s\t%n' \"$d/$f\" 2>/dev/null; "
-            "done; done"
+            "[ -f \"$d/$f\" ] && [ ! -L \"$d/$f\" ] && stat -c '%Y\t%s\t%n' \"$d/$f\" 2>/dev/null; "
+            "done; done; printf '.\\n'"
         )
         return self.run("shell", script, timeout=12)
 
-    def pull_file(self, remote_path, dest_dir):
+    def recent_files(self, cancelled):
+        files = []
+        for photo, roots, extensions, max_bytes in (
+            (True, RECENT_PHOTO_DIRS, PHOTO_EXTS, PHOTO_MAX_BYTES),
+            (False, RECENT_DOWNLOAD_DIRS, None, PULL_MAX_BYTES),
+        ):
+            if cancelled.is_set():
+                break
+            listing = self._list_recent(roots)
+            files.extend(RecentFile(path, modified, size, photo)
+                         for modified, path, size in _parse_file_listing(listing, roots, extensions)
+                         if size <= max_bytes)
+        return sorted(files, key=lambda entry: (entry.modified, entry.path), reverse=True)
+
+    def pull_recent_files(self, entries, dest_dir, cancelled):
+        saved, failed = 0, []
+        for entry in entries:
+            if cancelled.is_set():
+                break
+            try:
+                metadata = self.shell("stat", "-c", "%Y\t%s", entry.path, timeout=8)
+                if metadata.split() != [str(entry.modified), str(entry.size)]:
+                    failed.append(entry)
+                    continue
+                if cancelled.is_set():
+                    break
+                path = self.pull_file(entry.path, dest_dir, keep_existing=True,
+                                      expected_size=entry.size, cancelled=cancelled)
+                if path is not None:
+                    saved += 1
+            except (OSError, RuntimeError, ValueError, subprocess.SubprocessError):
+                failed.append(entry)
+        return saved, failed
+
+    def pull_file(self, remote_path, dest_dir, *, keep_existing=False, expected_size=None, cancelled=None):
         dest = Path(dest_dir)
         dest.mkdir(parents=True, exist_ok=True)
         local_name = sanitize_local_filename(PurePosixPath(remote_path).name)
-        final_path = dest / local_name
-        part_path = dest / f".{local_name}.{os.getpid()}.part"
-        try:
+        with TemporaryDirectory(dir=dest, prefix=".vietdesk-") as staging:
+            part_path = Path(staging) / "download.part"
             self.run("pull", remote_path, str(part_path), timeout=120)
-            if not part_path.is_file() or part_path.stat().st_size <= 0:
+            size = part_path.stat().st_size if part_path.is_file() else 0
+            if size <= 0 or (expected_size is not None and expected_size != size):
                 raise RuntimeError("Android không trả về tệp hợp lệ.")
+            if cancelled is not None and cancelled.is_set():
+                return None
+            if keep_existing:
+                return _publish_with_unique_name(part_path, dest, local_name)
+            final_path = dest / local_name
             os.replace(part_path, final_path)
             return final_path
-        except Exception:
-            part_path.unlink(missing_ok=True)
-            raise
 
     def pull_latest_photo(self, dest_dir, max_bytes=PHOTO_MAX_BYTES):
         listing = self._list_recent(PHOTO_DIRS)

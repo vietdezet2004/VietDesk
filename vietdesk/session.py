@@ -15,6 +15,7 @@ from .adb import online_from
 VERSION = "5.0.1"
 SEND_TIMEOUT = 2.5
 WATCHDOG_INTERVAL = 3.5
+WATCHDOG_RETRY_DELAY = 0.5
 ECHO_WINDOW = 3.5
 
 
@@ -278,9 +279,13 @@ class Session:
                 self.stream.close()
 
     def _watchdog(self):
-        while not self.closed.wait(WATCHDOG_INTERVAL):
+        retrying = False
+        while not self.closed.wait(WATCHDOG_RETRY_DELAY if retrying else WATCHDOG_INTERVAL):
+            if self.process.poll() is not None:
+                self._handle_loss("Tiến trình scrcpy đã kết thúc.")
+                return
             try:
-                alive = self.process.poll() is None and self.serial in online_from(
+                alive = self.serial in online_from(
                     self.adb.run("devices", timeout=SEND_TIMEOUT)
                 )
                 if alive and not self.closed.is_set():
@@ -288,15 +293,18 @@ class Session:
                     self.adb.run("shell", "true", serial=self.serial, timeout=SEND_TIMEOUT)
             except (OSError, RuntimeError, subprocess.TimeoutExpired):
                 alive = False
-            if not alive:
-                self._handle_loss()
+            if self.closed.is_set():
                 return
+            if not alive and retrying:
+                self._handle_loss("ADB không phản hồi sau khi kiểm tra lại.")
+                return
+            retrying = not alive
 
-    def _handle_loss(self):
+    def _handle_loss(self, reason="Mất kết nối Android."):
         if self._mark_closed():
             try:
                 if self.notify:
-                    self.notify("lost", "Mất kết nối Android. Đã trả điều khiển về laptop.")
+                    self.notify("lost", f"{reason} Đã trả điều khiển về laptop.")
             finally:
                 self._cleanup()
 

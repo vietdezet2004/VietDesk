@@ -4,6 +4,8 @@
 
 Tài liệu lưu lộ trình từ nền điều khiển đến các tiện ích tương tác hai chiều. Các nhãn v1.0–v2.5 đánh dấu nhóm thiết kế. VietDesk dùng Python/Tk và ADB/scrcpy, cùng các phụ thuộc được khai báo trong [requirements.txt](../requirements.txt).
 
+**Đợt tiếp theo** · [App Android, Display 3 và độ bền kết nối](#app-android-display-3-va-do-ben-ket-noi)
+
 > [!NOTE]
 > **Đối chiếu với mã hiện tại**
 > - **Cốt lõi:** Ghép nối QR / mã 6 số đối chiếu mDNS TLS GUID ([adb.py](../vietdesk/adb.py)), điều khiển UHID chuột/phím/nút hông ([session.py](../vietdesk/session.py), [protocol.py](../vietdesk/protocol.py)), **Clipboard văn bản hai chiều** có công tắc tạm dừng OTP/mật khẩu ([win_clipboard.py](../vietdesk/win_clipboard.py)), **Khóa chuột ở laptop**, **Nhớ màn hình & vị trí ĐT** ([settings.py](../vietdesk/settings.py), [win_input.py](../vietdesk/win_input.py)), **3 nấc trạng thái** ([app.py](../vietdesk/app.py)) và **HUD xuyên chuột** ([hud.py](../vietdesk/hud.py)).
@@ -277,3 +279,71 @@ Bổ sung các tiện ích thông minh chạy opt-in và tuyệt đối an toàn
 | 9 | Thông báo Android lên Windows Toast & Smart OTP | Hệ thống 6.7.3 · UI 2.1 | **Giai đoạn 11** | `notifications.py`, `tray.py`, `win_clipboard.py` |
 | 10 | Cầu nối USB → Wi‑Fi 1 chạm (`tcpip 5555`) | Hệ thống 6.8.1 · UI 2.1 | **Giai đoạn 10** | `adb.py`, `app.py` |
 | 11 | Web Companion v2: Cuộn 2 ngón & Hồ sơ Macro | Hệ thống 6.8.2 · UI 2.5 | **Giai đoạn 8** | `web_companion.py`, `web_windows.py` |
+
+---
+
+<a id="app-android-display-3-va-do-ben-ket-noi"></a>
+
+## App Android, Display 3 và độ bền kết nối
+
+Phạm vi nghiệm thu đợt này là VietDesk trên Windows x64 và app đồng hành trên Android 11 trở lên. App có hai chế độ. **Bảng theo dõi** hiện hiệu năng máy tính và quota agent. **Màn hình mở rộng** là màn hình Windows thật để kéo cửa sổ sang điện thoại, với thanh hiệu năng và quota tùy chọn. VietDesk trên Windows quản lý ghép nối, quyền chia sẻ và nút **Dừng chia sẻ**.
+
+| Mốc | Công việc | Điều kiện hoàn thành |
+| --- | --- | --- |
+| 12 | Đo lỗi rớt và khôi phục kết nối | Đã chạy ma trận USB/Wi‑Fi trên điện thoại thật, ứng dụng phân biệt được lỗi ADB, scrcpy và luồng app, và tự nối lại đúng thiết bị khi bật tùy chọn. |
+| 13 | App Android và bảng hiệu năng | Ghép QR qua USB và Wi‑Fi, xem số liệu thực, tùy chỉnh bố cục, ngắt và nối lại phiên. |
+| 14 | Quota Claude Code, Codex và Antigravity | Ba nguồn có ca đối chiếu với tài khoản thật phù hợp, xử lý được trạng thái thiếu dữ liệu và kết nối lỗi. |
+| 15 | Display 3 | Windows thấy màn hình mở rộng, cửa sổ và con trỏ đi sang được, ngắt kết nối có kiểm soát, có bản cài thử cài và gỡ được. |
+| 16 | Cải tiến VietDesk desktop | Gửi nhiều tệp, ghim ứng dụng và xem trước ảnh dùng được từ các luồng hiện có. Có thể thực hiện độc lập với driver Display 3. |
+
+Thứ tự thực hiện là kiểm chứng kết nối hiện tại, dựng phiên app và bảng hiệu năng, rồi tích hợp quota. Ngay khi có đường truyền app, làm bản thử Display 3 tối thiểu để kiểm tra driver và luồng hình trên thiết bị thật. Bản phát hành chế độ màn hình mở rộng phụ thuộc vào kết quả thử này và quy trình ký, cài, gỡ driver.
+
+### Giai đoạn 12 — Giữ và khôi phục kết nối
+
+**Đã có trong mã.** Phiên điều khiển kiểm tra ADB mỗi 3,5 giây. Khi một lần kiểm tra thất bại, bản sửa thử lại sau 0,5 giây. Kênh thực sự đóng vẫn trả quyền điều khiển về máy tính. Bộ kiểm thử đã mô phỏng lỗi thoáng qua cho USB và Wi‑Fi. Báo cáo cả hai cùng rớt trên thiết bị thật vẫn cần được tái kiểm tra. [Mã quản lý phiên](../vietdesk/session.py) · [Kiểm thử phiên](../tests/test_watchdog_and_actions.py)
+
+1. **Khoanh vùng trên thiết bị thật.** Thử cùng một tác vụ qua USB và Wi‑Fi trong ba chế độ hiện có gồm để rảnh, điều khiển qua mép và mở cửa sổ scrcpy. Thử thêm khóa/mở điện thoại, laptop ngủ/thức, rút cáp và tắt/bật Wi‑Fi. Ghi thời gian tới lúc rớt và loại sự kiện phát hiện trước gồm ADB lỗi, scrcpy thoát, socket đóng hoặc phiên app hết quyền. Nhật ký chẩn đoán chỉ giữ loại sự kiện, thời điểm và phương thức kết nối.
+2. **Khôi phục đúng điện thoại.** Tái sử dụng luồng tìm thiết bị đã lưu. Khi chọn **Tự kết nối lại**, thử ngay lúc mạng trở lại hoặc Windows thức dậy, sau đó giãn các lần thử nếu thiết bị chưa sẵn sàng. Thử lại sau đổi IP/cổng chỉ khi xác minh được đúng hồ sơ đã ghép. Nút **Ngắt** và **Dừng chia sẻ** hủy mọi lần thử thuộc phiên cũ. [Luồng kết nối thiết bị đã lưu](../vietdesk/app.py)
+3. **Tách trạng thái của từng kênh.** Hiển thị **Đã kết nối**, **Chập chờn**, **Đang nối lại** hoặc **Cần thao tác**. App Android có tín hiệu kiểm tra phiên ngay cả khi luồng hình đang kẹt. Nếu kênh chuột/phím lỗi, trả quyền điều khiển ngay và bỏ thao tác còn chờ. Khi nối lại, chuột ở laptop cho tới lần chuyển mép tiếp theo.
+4. **Hỗ trợ USB và Wi‑Fi.** Cho chọn **Ưu tiên USB** khi đã xác minh cáp nối cùng điện thoại. Khi kênh đang dùng mất, thử tuyến còn lại nếu người dùng đã bật tùy chọn và thiết bị được xác minh. Giữ phiên ở trạng thái chờ nếu Gỡ lỗi không dây bị tắt hoặc Android cần cấp lại quyền USB.
+
+**Nghiệm thu.** Để rảnh và dùng liên tục tối thiểu 30 phút qua từng đường, ghi nhận mọi lần ngắt. Thử lỗi ADB đơn lẻ, scrcpy thoát, rút/cắm cáp, đổi IP/cổng và ngủ/thức. Sau khi đường truyền trở lại, xác nhận nối lại đúng máy, lựa chọn tạm dừng vẫn có hiệu lực và thao tác cũ đã được bỏ. Lặp lại với hai điện thoại đã ghép để kiểm tra việc chọn đúng máy.
+
+### Giai đoạn 13 — App Android và bảng hiệu năng Windows
+
+1. **Mở và thu hồi phiên.** Tách dịch vụ của app đồng hành khỏi giao diện Phụ kiện Web. Tận dụng mô hình lắng nghe loopback và đường hầm ADB của thiết bị đã ghép. VietDesk hiện QR mời dùng một lần, hết hạn ngắn. App quét khi người dùng bấm ghép, nhận phiên chỉ đọc cho bảng theo dõi, và nhận quyền luồng hình sau khi người dùng bật chế độ màn hình mở rộng. Nút dừng trên Windows thu hồi phiên ngay. [Mô hình đường hầm hiện tại](../vietdesk/web_companion.py) · [Quy tắc dữ liệu VietDesk](../AGENTS.md)
+2. **Đo số liệu trên Windows.** Lấy mẫu mỗi giây khi bảng đang mở, trên luồng nền. Hỗ trợ tải CPU, RAM đã dùng/tổng, tốc độ đọc/ghi ổ đĩa và tốc độ mạng trước. Mỗi mẫu có thời điểm đo và cờ khả dụng. Thêm số liệu GPU, VRAM và nhiệt độ sau khi xác minh nguồn trên phần cứng mục tiêu. Hiện **Thiết bị chưa hỗ trợ** khi thiếu cảm biến hoặc bộ đếm tương ứng. [Bộ đếm hiệu năng Windows](https://learn.microsoft.com/en-us/windows/desktop/perfctrs/about-performance-counters)
+3. **Giao diện Android.** Xây app đồng hành bằng Kotlin, với bố cục ngang/dọc và ô số liệu có thể bật, tắt, đổi thứ tự. Lưu bố cục trên Android. Cho bật giữ sáng khi bảng hoặc Display 3 đang mở. Khi mất kết nối, đánh dấu mẫu cuối là dữ liệu cũ và hiển thị thời gian cập nhật. [Giữ màn hình sáng khi app đang mở](https://developer.android.com/develop/background-work/background-tasks/awake/screen-on)
+
+**Nghiệm thu.** Ghép QR thành công qua cả USB và Wi‑Fi, kiểm tra mã đã dùng, mã hết hạn và thu hồi phiên đang mở. Đối chiếu đơn vị và xu hướng CPU/RAM/ổ đĩa/mạng với Task Manager khi máy rảnh và khi chạy tác vụ kiểm thử. Kiểm tra xoay màn hình, giữ sáng, khôi phục bố cục và mức CPU, RAM của VietDesk khi bảng mở.
+
+### Giai đoạn 14 — Quota của các agent coding
+
+VietDesk đọc quota trên Windows sau khi người dùng bật từng nguồn. Mỗi ô trên Android nhận tên nguồn, khung giới hạn hoặc nhóm model, mức còn lại, đơn vị, giờ làm mới và thời điểm lấy dữ liệu. Chỉ hiện tỷ lệ khi nguồn cung cấp tỷ lệ hoặc đủ số liệu để tính. Khi nguồn báo số dư theo lượt hoặc credit, dùng đơn vị của nguồn.
+
+| Nguồn | Công việc tích hợp | Ca cần kiểm chứng |
+| --- | --- | --- |
+| **Claude Code** | Đọc `rate_limits` từ status line theo lựa chọn của người dùng. Quy đổi tỷ lệ đã dùng sang tỷ lệ còn lại, dùng `resets_at` cho từng khung. Giữ cấu hình status line đang dùng khi thêm bộ thu. [Tài liệu Claude Code](https://code.claude.com/docs/en/statusline) | Thử trước và sau phản hồi đầu tiên, gói có hỗ trợ, nguồn chỉ có một khung và trường hợp Claude Code đã đóng. |
+| **Codex trong VS Code** | Dùng Codex App Server cục bộ qua `account/rateLimits/read`. Đọc các nhóm quota, độ dài khung và thời điểm reset do nguồn trả về. Xác nhận bằng luồng đăng nhập được hỗ trợ rằng tài khoản và workspace trùng với VS Code. [Tài liệu Codex App Server](https://learn.chatgpt.com/docs/app-server) | Đối chiếu cùng workspace, kiểm tra nhiều nhóm quota, đổi workspace và chế độ đăng nhập bằng API key. |
+| **Antigravity** | Gọi `agy usage --json` với Antigravity CLI từ 1.5.22, dùng đúng tài khoản đang dùng trong Antigravity. Hiện các giới hạn theo nhóm model và khung mà CLI trả về. [Tài liệu Antigravity CLI](https://antigravity.google/docs/cli/commands/usage/) | Đối chiếu CLI với mục Model Quota, thử nhiều nhóm model, CLI cũ, phiên chưa đăng nhập và chế độ Gemini API key. |
+
+**Cập nhật và cảnh báo.** Claude Code cập nhật theo status line. Với các nguồn đọc chủ động, dùng bộ nhớ đệm, nút **Làm mới** và nhịp định kỳ riêng với bảng hiệu năng. Giãn nhịp khi nguồn báo lỗi. Đánh dấu số liệu cũ khi nguồn ngừng cập nhật. Khi đến giờ reset, hiển thị **Chờ cập nhật** cho tới khi có số mới. Cho chọn ngưỡng cảnh báo và báo một lần mỗi khung. Thông tin xác thực ở lại trong công cụ trên laptop. VietDesk chỉ chuyển các trường quota đã chọn sang Android.
+
+**Nghiệm thu.** So kết quả của ba nguồn với giao diện hoặc lệnh chính thức dùng cùng tài khoản và workspace. Dùng dữ liệu giả cho kiểm thử định dạng, sai số làm tròn, thiếu khung, reset, hết phiên, trạng thái lỗi và cảnh báo trùng. Xác minh payload gửi Android chỉ có trường quota đã định.
+
+### Giai đoạn 15 — Display 3 thật trên Windows
+
+1. **Bản thử driver.** Dùng mẫu IddCx của Microsoft làm cơ sở cho driver thử nghiệm Windows x64. Khi người dùng bấm **Bật màn hình mở rộng**, Windows nhận thêm một màn hình trong Display Settings. Thử đặt vị trí cạnh các màn hình vật lý, di chuột và kéo cửa sổ sang, sau đó gỡ riêng màn hình ảo. Kiểm tra cài và gỡ driver trong môi trường thử trước khi chuẩn bị gói ký để phân phối. [Tài liệu IddCx và mẫu driver](https://learn.microsoft.com/en-us/windows-hardware/drivers/display/indirect-display-driver-model-overview)
+2. **Truyền và hiển thị.** Mã hóa khung hình của màn hình ảo trên Windows, giải mã trong app Android. Thử H.264 ở 720p/30 FPS qua USB và Wi‑Fi, rồi đo độ trễ và tài nguyên trước khi thêm tùy chọn độ phân giải cao hơn. Giới hạn hàng đợi và bỏ khung đã cũ khi mạng bận để số liệu, tín hiệu giữ phiên và thao tác dừng vẫn phản hồi. Thêm thanh hiệu năng/quota tùy chọn vẽ trên Android.
+3. **Mất hình và khôi phục.** Giữ màn hình ảo trong cửa sổ thử nối lại tối đa **15 giây** khi mất luồng bất ngờ. App báo **Đang nối lại**. Nếu cùng thiết bị quay lại trong thời gian này, khôi phục luồng trên cùng màn hình ảo để giữ vị trí cửa sổ. Khi hết hạn hoặc người dùng bấm **Ngắt**, báo màn hình rời hệ thống để Windows đưa cửa sổ về màn hình còn lại. Lưu cấu hình bố trí để người dùng có thể bật lại cùng cấu hình sau khi kết nối mới.
+4. **Đóng gói và khôi phục lỗi.** Thử cài sạch, nâng cấp, tắt và gỡ driver. Kiểm tra dọn màn hình ảo khi VietDesk hoặc app Android thoát bất ngờ. VietDesk hiển thị nguyên nhân phù hợp khi driver thiếu, điện thoại chưa ghép hoặc luồng hình mất kết nối.
+
+**Nghiệm thu.** Thử với laptop có hai màn hình đang hoạt động. Windows nhận điện thoại là màn hình mở rộng và kéo được cửa sổ thật sang. Chạy 30 phút qua USB và Wi‑Fi, ghi FPS thực, độ trễ, CPU/GPU và số lần mất hình. Kiểm chứng rớt ngắn, rớt quá 15 giây, ngắt chủ động, laptop ngủ/thức và thoát bất ngờ. Sau khi ngắt, các cửa sổ phải truy cập được từ màn hình còn lại.
+
+### Giai đoạn 16 — Cải tiến VietDesk desktop
+
+| Hạng mục | Công việc và tiêu chí nghiệm thu |
+| --- | --- |
+| **Gửi nhiều tệp sang Android** | Hỗ trợ chọn nhiều tệp và kéo nhóm từ Explorer vào kệ. Hiện điện thoại đích, tiến độ `đã gửi/tổng`, nút dừng và nút **Gửi lại tệp lỗi**. Khi một tệp lỗi, xử lý các tệp còn lại. Khi mất kết nối, dừng hàng đợi và yêu cầu xác nhận trước khi gửi tiếp sang đúng điện thoại. Giữ tên tệp trùng an toàn và danh sách chỉ trong phiên. Thử kéo nhiều tệp, lỗi giữa lô, trùng tên và đổi thiết bị. [Kệ trao đổi](../vietdesk/drop_shelf.py) · [Thao tác tệp Android](../vietdesk/actions.py) |
+| **Ghim ứng dụng Android** | Cho ghim hoặc bỏ ghim từ danh sách mở riêng ứng dụng. Hiện mục ghim trong **Dùng nhanh**, lưu theo hồ sơ điện thoại và dùng lại luồng mở ứng dụng hiện có. Kiểm thử chuyển hồ sơ, khởi động lại và ứng dụng bị gỡ khỏi Android. [Giao diện bàn làm việc](../vietdesk/desk_ui.py) |
+| **Xem trước ảnh trong kệ trao đổi** | Thêm ảnh xem trước theo yêu cầu trong cửa sổ **Chọn từ điện thoại**. Chỉ đọc mục đang được chọn, dùng kích thước phù hợp với cửa sổ xem và hủy yêu cầu khi đổi mục, đóng cửa sổ hoặc đổi máy. Giữ dữ liệu xem trước trong phiên. Thử ảnh lớn, ảnh hỏng, ảnh bị xóa và thay đổi lựa chọn liên tục. [Cửa sổ chọn tệp](../vietdesk/drop_shelf.py) |

@@ -4,6 +4,7 @@ from pathlib import Path
 import struct
 import sys
 import tempfile
+from threading import Event
 import unittest
 from unittest.mock import Mock, patch
 
@@ -12,7 +13,9 @@ from vietdesk.actions import (
     DOWNLOAD_DIRS,
     PHOTO_DIRS,
     PHOTO_EXTS,
+    PHOTO_MAX_BYTES,
     PNG_SIGNATURE,
+    RecentFile,
     parse_latest_entry,
     sanitize_local_filename,
     valid_image_bytes,
@@ -93,6 +96,69 @@ class PullAndClipboardUploadTests(unittest.TestCase):
             target = actions.send_clipboard_image(png, "Clip-12345.png")
         self.assertEqual(target, "/sdcard/Pictures/VietDesk/Clip-12345.png")
         self.assertEqual(run_mock.call_args.kwargs["input"], png)
+
+
+class RecentFilesTests(unittest.TestCase):
+    def test_lists_eligible_items_from_both_categories_without_pulling(self):
+        adb = Mock()
+        adb.run.side_effect = [
+            "\n".join((
+                f"30\t{PHOTO_MAX_BYTES + 1}\t/sdcard/DCIM/Camera/large.png",
+                "10\t15\t/sdcard/DCIM/Camera/Ảnh 1.png",
+                "40\t15\t/sdcard/DCIM/Camera/partial.png.part",
+            )),
+            "20\t30\t/sdcard/Download/VietDesk/Document.pdf",
+        ]
+        entries = AndroidActions(adb, "fixture").recent_files(Event())
+        self.assertEqual([(entry.name, entry.photo) for entry in entries],
+                         [("Document.pdf", False), ("Ảnh 1.png", True)])
+        self.assertEqual([call.args[0] for call in adb.run.call_args_list], ["shell", "shell"])
+        self.assertTrue(all(call.kwargs["serial"] == "fixture" for call in adb.run.call_args_list))
+
+    def test_saves_three_selected_photos_without_overwriting_and_reports_changed_items(self):
+        entries = [
+            RecentFile(f"/sdcard/DCIM/Camera/Photo {index}.png", 10, 3, True)
+            for index in range(4)
+        ]
+        adb = Mock()
+
+        def fake_run(*args, **_kwargs):
+            if args[0] == "shell":
+                return "11\t3" if "Photo 1.png" in args[1] else "10\t3"
+            Path(args[2]).write_bytes(b"new")
+
+        adb.run.side_effect = fake_run
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp)
+            (dest / "Photo 0.png").write_bytes(b"existing")
+            (dest / "Photo 0 (2).png").write_bytes(b"existing")
+            result = AndroidActions(adb, "fixture").pull_recent_files(entries, dest, Event())
+            self.assertEqual(result, (3, [entries[1]]))
+            self.assertEqual({path.name: path.read_bytes() for path in dest.iterdir()}, {
+                "Photo 0.png": b"existing",
+                "Photo 0 (2).png": b"existing",
+                "Photo 0 (3).png": b"new",
+                "Photo 2.png": b"new",
+                "Photo 3.png": b"new",
+            })
+
+    def test_cancellation_during_pull_discards_staged_file_and_skips_remaining_items(self):
+        cancelled = Event()
+        adb = Mock()
+
+        def fake_run(*args, **_kwargs):
+            if args[0] == "shell":
+                return "10\t3"
+            Path(args[2]).write_bytes(b"new")
+            cancelled.set()
+
+        adb.run.side_effect = fake_run
+        entries = [RecentFile(f"/sdcard/Download/Example {index}.pdf", 10, 3, False)
+                   for index in range(2)]
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(AndroidActions(adb, "fixture").pull_recent_files(entries, tmp, cancelled), (0, []))
+            self.assertEqual(list(Path(tmp).iterdir()), [])
+        self.assertEqual(adb.run.call_count, 2)
 
 
 @unittest.skipUnless(sys.platform == "win32", "Windows-only DIB and GDI+ image tests.")

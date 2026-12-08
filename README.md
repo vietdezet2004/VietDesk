@@ -64,12 +64,14 @@ Nếu VietDesk chưa tìm được máy, bật lại **Gỡ lỗi không dây** 
 | --- | --- |
 | Chia sẻ chuột, phím và văn bản | Bản đồ vị trí điện thoại, vạch chuyển chuột, HUD, khóa chuột ở laptop và clipboard hai chiều. |
 | Nhập tiếng Việt | Mở **Gõ tiếng Việt** bằng **F8**, soạn bằng bộ gõ laptop rồi nhấn Enter để dán. Có thể bật **Dán xong, nhấn Enter trên điện thoại để gửi** cho từng lần soạn. |
-| Gửi tệp và ảnh | **Chuyển tệp** mở kệ trao đổi hai chiều. Có thể gửi liên kết hoặc tệp, đẩy ảnh clipboard, lấy ảnh mới nhất và lấy tệp tải xuống. |
+| Gửi tệp và ảnh | **Chuyển tệp** mở kệ trao đổi hai chiều. Có thể gửi liên kết hoặc tệp, đẩy ảnh clipboard, lấy nhanh ảnh hoặc tệp mới nhất và chọn nhiều mục để lưu về máy tính. |
 | Xem màn hình và phương tiện | Mở **Xem và điều khiển** để bấm, kéo, cuộn và gõ trực tiếp trong cửa sổ Android. Có thể chụp hoặc quay màn hình, mở riêng ứng dụng, nghe âm thanh và dùng camera trên thiết bị hỗ trợ. |
 | Điều khiển laptop từ Android | **Điều khiển laptop** mở Phụ kiện Web với bàn rê đa điểm, phím trình chiếu, bút laser và gửi ảnh. |
 | Theo dõi điện thoại | Xem pin và dung lượng trống. Trong **Cài đặt**, có thể bật Không làm phiền khi trình chiếu hoặc nhận thông báo Android và gợi ý OTP. |
 
 Với clipboard chung, dùng **Tạm dừng chia sẻ** trước khi sao chép OTP hoặc mật khẩu. Thông báo Windows chỉ báo có thông báo mới dù đã bật theo dõi nội dung để nhận diện OTP. Phụ kiện Web đi qua đường hầm ADB và dùng mã mời một lần. [Quyền riêng tư và dữ liệu lưu cục bộ](SECURITY.md)
+
+Để lấy nhiều mục, mở **Chuyển tệp → Chọn từ điện thoại**. Giữ **Ctrl** hoặc **Shift** để chọn ảnh và tệp tải xuống gần đây, rồi bấm **Lưu vào máy tính** và chọn thư mục đích. Nếu tên đã có, VietDesk lưu bản mới với hậu tố như ` (2)`.
 
 Trong cửa sổ điện thoại, bấm chuột phải để **Quay lại** và bấm nút giữa để về **Màn hình chính**. Cổng mép tạm dừng trong lúc cửa sổ mở và trở về trạng thái trước đó khi đóng. Nếu Redmi hoặc HyperOS hiển thị hình nhưng không nhận chuột hay bàn phím, kiểm tra **Gỡ lỗi USB (Cài đặt bảo mật)** trong Tùy chọn nhà phát triển rồi mở lại cửa sổ. [Hướng dẫn scrcpy](https://github.com/Genymobile/scrcpy/blob/master/FAQ.md#mouse-and-keyboard-do-not-work)
 
@@ -87,6 +89,7 @@ Trong cửa sổ điện thoại, bấm chuột phải để **Quay lại** và 
 
 ## Tài liệu và kiểm thử
 
+- [Hướng dẫn app Android](android/README.md) giải thích cách build APK, ghép QR, xem hiệu năng và quota, và chuẩn bị driver cho Display 3.
 - [Mục lục thiết kế](thiet-ke/) dẫn đến kiến trúc, luồng giao diện và kế hoạch nghiệm thu.
 - [Bản mẫu HTML](thiet-ke/vietdesk-prototype.html) dùng dữ liệu mô phỏng để xem và thử các luồng giao diện. Mở tệp trong trình duyệt sau khi tải repo.
 - [scrcpy 5.0.1](https://github.com/Genymobile/scrcpy/releases/tag/v5.0.1) cung cấp bộ chạy đã ghim phiên bản. Trình cài kiểm tra SHA-256 khi tải và giải nén gói.

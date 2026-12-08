@@ -10,7 +10,7 @@ from unittest.mock import Mock, patch
 from vietdesk.actions import AndroidActions, safe_link
 from vietdesk.app import App, Device
 from vietdesk.preview import _watch_input_permission, command
-from vietdesk.session import Session
+from vietdesk.session import WATCHDOG_INTERVAL, WATCHDOG_RETRY_DELAY, Session
 from vietdesk.settings import get_profile, update_profile
 
 
@@ -21,19 +21,59 @@ class WatchdogTests(unittest.TestCase):
         adb.run.side_effect = [
             f"List of devices attached\n{serial}\tdevice",
             subprocess.TimeoutExpired(["adb", "shell", "true"], 2.5),
+            f"List of devices attached\n{serial}\tdevice",
+            subprocess.TimeoutExpired(["adb", "shell", "true"], 2.5),
         ]
         notified = []
         session = Session(adb, serial, None,
-                          lambda event, _: notified.append((event, session.closed.is_set())))
+                          lambda event, detail: notified.append((event, detail, session.closed.is_set())))
         session.process = Mock()
         session.process.poll.return_value = None
         session.closed.wait = Mock(return_value=False)
         session._cleanup = Mock(side_effect=lambda: notified.append(("cleanup", True)))
         session._watchdog()
         session._handle_loss()
-        self.assertEqual(notified, [("lost", True), ("cleanup", True)])
+        self.assertEqual(notified, [
+            ("lost", "ADB không phản hồi sau khi kiểm tra lại. Đã trả điều khiển về laptop.", True),
+            ("cleanup", True),
+        ])
         self.assertEqual(adb.run.call_args.args, ("shell", "true"))
         self.assertEqual(adb.run.call_args.kwargs["serial"], serial)
+
+    def test_watchdog_recovers_from_an_isolated_adb_failure(self):
+        for serial in ("USB-fixture", "192.0.2.25:31111"):
+            with self.subTest(serial=serial):
+                adb = Mock()
+                devices = f"List of devices attached\n{serial}\tdevice"
+                timeout = subprocess.TimeoutExpired(["adb", "shell", "true"], 2.5)
+                adb.run.side_effect = [devices, timeout, devices, "", devices, timeout]
+                session = Session(adb, serial, None, Mock())
+                session.process = Mock()
+                session.process.poll.return_value = None
+                session.closed.wait = Mock(side_effect=[False, False, False, True])
+
+                session._watchdog()
+
+                self.assertFalse(session.closed.is_set())
+                session.notify.assert_not_called()
+                self.assertEqual([call.args[0] for call in session.closed.wait.call_args_list], [
+                    WATCHDOG_INTERVAL, WATCHDOG_RETRY_DELAY, WATCHDOG_INTERVAL, WATCHDOG_RETRY_DELAY,
+                ])
+
+    def test_watchdog_closes_immediately_if_scrcpy_has_exited(self):
+        session = Session(Mock(), "USB-fixture", None, Mock())
+        session.process = Mock()
+        session.process.poll.return_value = 1
+        session.closed.wait = Mock(return_value=False)
+        session._cleanup = Mock()
+
+        session._watchdog()
+
+        self.assertTrue(session.closed.is_set())
+        session.adb.run.assert_not_called()
+        session.notify.assert_called_once_with(
+            "lost", "Tiến trình scrcpy đã kết thúc. Đã trả điều khiển về laptop."
+        )
 
     def test_watchdog_does_not_touch_adb_after_normal_close(self):
         adb = Mock()
@@ -209,6 +249,7 @@ class ConfirmTargetTests(unittest.TestCase):
                 app._apply_saved_profile = Mock()
                 app._resolve = Mock(return_value=None)
                 app._start_adb = Mock()
+                app._start_adb.return_value.connected_usb.return_value = []
                 app._start_adb.return_value.discovered_endpoint.return_value = ""
                 app._start_adb.return_value.connect.return_value = address
                 app._start_adb.return_value.run.side_effect = ("Android fixture", reported_guid)
@@ -236,6 +277,7 @@ class ConfirmTargetTests(unittest.TestCase):
         app._apply_saved_profile = Mock()
         app._resolve = Mock(side_effect=RuntimeError("mDNS fixture"))
         adb = Mock()
+        adb.connected_usb.return_value = []
         adb.discovered_endpoint.return_value = new_address
         adb.connect.return_value = new_address
         adb.run.side_effect = ("Android fixture", "adb-first-phone")

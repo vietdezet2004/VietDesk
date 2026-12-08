@@ -3,6 +3,9 @@ __pycache__/
 .venv/
 vendor/
 dist/
+android/.gradle/
+android/**/build/
+android/local.properties
 
 # User data, local settings, and credentials
 settings.json

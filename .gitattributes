@@ -2,3 +2,5 @@
 *.sh text eol=lf
 *.py text eol=lf
 *.cmd text eol=crlf
+android/gradlew text eol=lf
+android/gradlew.bat text eol=crlf

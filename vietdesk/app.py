@@ -175,6 +175,10 @@ class App:
         self.web_dialog = None
         self.camera_dialog = None
         self.outage = None
+        self.reconnect = None
+        self.host_panel = None
+        self.host_dialog = None
+        self.host_device = None
         self.region_selecting = False
         self.pending = None
         self.drag_offset = None
@@ -217,6 +221,8 @@ class App:
         self.auto_dnd_var = tk.BooleanVar(value=initial_profile["auto_dnd"])
         self.notif_sync_var = tk.BooleanVar(value=initial_profile["notif_sync"])
         self.proximity_var = tk.BooleanVar(value=False)
+        self.auto_reconnect_var = tk.BooleanVar(value=initial_profile["auto_reconnect"])
+        self.prefer_usb_var = tk.BooleanVar(value=initial_profile["prefer_usb"])
 
         theme.apply(root)
         self._layout()
@@ -384,6 +390,8 @@ class App:
             preview_audio=bool(self.preview_audio_var.get()),
             auto_dnd=bool(self.auto_dnd_var.get()),
             notif_sync=bool(self.notif_sync_var.get()),
+            auto_reconnect=bool(self.auto_reconnect_var.get()),
+            prefer_usb=bool(self.prefer_usb_var.get()),
             last_endpoint=endpoint_val,
         )
         self.selected_saved_guid = guid
@@ -399,6 +407,8 @@ class App:
         self.preview_audio_var.set(profile.get("preview_audio", False))
         self.auto_dnd_var.set(profile.get("auto_dnd", False))
         self.notif_sync_var.set(profile.get("notif_sync", False))
+        self.auto_reconnect_var.set(profile["auto_reconnect"])
+        self.prefer_usb_var.set(profile["prefer_usb"])
         self.monitor_device = profile["monitor"]
         self._refresh_monitor_choices(preserve_saved=True)
         self.draw_portal()
@@ -851,8 +861,11 @@ class App:
             state="normal" if can_manual_switch else "disabled",
             text=switch_text,
         )
-        self.stop.configure(state="normal" if connected and not self.busy else "disabled")
-        primary = self.stop if connected else self.confirm if self.current else self.remembered_button if has_saved else None
+        self.auto_reconnect_check.configure(state="normal" if has_saved and not self.busy else "disabled")
+        self.prefer_usb_check.configure(state="normal" if has_saved and not self.busy else "disabled")
+        stopping = connected or self.reconnect is not None
+        self.stop.configure(state="normal" if self.reconnect or (connected and not self.busy) else "disabled")
+        primary = self.stop if stopping else self.confirm if self.current else self.remembered_button if has_saved else None
         for button in (self.remembered_button, self.confirm, self.stop):
             if button is not primary:
                 button.surface.pack_forget()
@@ -1032,13 +1045,15 @@ class App:
             elif event == "lost":
                 self.status.set(detail)
                 self.generation += 1
+                guid = self.current.guid if self.current else ""
                 session, window = self._forget_running()
+                self._queue_reconnect(guid)
                 if window:
                     self.executor.submit(self._close_running, None, window)
                 if session and sys.platform == "win32" and self.proximity_var.get():
                     self.outage = (time.monotonic(), session.adb, session.serial)
                     self.root.after(3500, self._check_outage)
-                self._show_hud("lost", "Mất Wi-Fi · Chuột đã về laptop")
+                self._show_hud("lost", "Mất kết nối Android · Chuột đã về laptop")
             elif event == "input_error":
                 if self.capture:
                     self.capture.close()
@@ -1056,11 +1071,14 @@ class App:
             denied = self.preview_input_denied is not None and self.preview_input_denied.is_set()
             code = self.preview_process.poll()
             if code is not None:
+                guid = self.current.guid if self.current else ""
                 self.preview_process = self.preview_input_denied = None
                 self._pause_portal_for_preview(False)
                 if not self.session:
                     self._release_saved_device()
                     self._mark_qr_disconnected()
+                    if code:
+                        self._queue_reconnect(guid)
                 status = (f"scrcpy đã kết thúc (mã {code}). Kiểm tra kết nối với điện thoại."
                           if code else "Cửa sổ điện thoại đã đóng.")
                 self.status.set(PREVIEW_PERMISSION_GUIDE if denied else status)
@@ -1071,6 +1089,13 @@ class App:
         if self.web and self.web.expired():
             self.close_web_companion()
             self.status.set("Phiên Phụ kiện Web đã hết hạn.")
+        if self.host_panel and self.host_panel.expired():
+            self.close_host_panel()
+            self.status.set("Phiên Bảng hiệu năng đã hết hạn.")
+        elif self.host_panel and self.host_panel.display and self.host_panel.display.expired():
+            self.stop_display_share()
+            self.status.set("Đã ngắt Display 3 sau khi chờ điện thoại kết nối lại.")
+        self._tick_reconnect()
         self._tick_background_monitors()
         self.root.after(30 if self.web else 35 if self.active else 80, self._poll)
 
@@ -1206,34 +1231,86 @@ class App:
         index = self.saved_device_combo.current()
         if not 0 <= index < len(self.saved_device_guids):
             return
+        self.reconnect = None
         self.selected_saved_guid = self.saved_device_guids[index]
         self.current = None
         self.paired_only = self.session_failed = False
         self._apply_saved_profile(self.selected_saved_guid)
         self._update()
 
-    def connect_saved(self):
+    def on_reconnect_preferences_changed(self):
+        if not self.auto_reconnect_var.get():
+            self.reconnect = None
+        self._persist_current_preferences()
+        self._update()
+
+    def _queue_reconnect(self, guid):
+        if settings.valid_guid(guid) and settings.get_profile(self.saved, guid)["auto_reconnect"]:
+            self.reconnect = (guid, 0, time.monotonic())
+
+    def _tick_reconnect(self):
+        if not self.reconnect or self.busy or self.session or self.preview_process or self.quitting:
+            return
+        guid, attempt, due = self.reconnect
+        if guid != self._target_guid() or not settings.get_profile(self.saved, guid)["auto_reconnect"]:
+            self.reconnect = None
+        elif time.monotonic() >= due:
+            if attempt >= 6:
+                self.reconnect = None
+                self.status.set("Hãy cắm lại USB hoặc mở Gỡ lỗi không dây, rồi chọn Kết nối lại.")
+            else:
+                self.reconnect = (guid, attempt + 1, time.monotonic() + min(30, 2 ** attempt))
+                self.connect_saved(automatic=True)
+                return
+        else:
+            return
+        self._update()
+
+    def _find_saved_usb(self, adb, guid):
+        with suppress(OSError, RuntimeError, subprocess.TimeoutExpired):
+            for serial in adb.connected_usb():
+                if self.cancel.is_set():
+                    break
+                with suppress(OSError, RuntimeError, subprocess.TimeoutExpired):
+                    device = self._device(adb, serial, fallback_guid=usb_profile_guid(serial))
+                    if device.guid == guid or usb_profile_guid(serial) == guid:
+                        return Device(device.serial, device.model, guid)
+        return None
+
+    def connect_saved(self, *, automatic=False):
         if self.busy or self.session or self.preview_process:
             return
         guid = self.selected_saved_guid or settings.active_guid(self.saved)
         if not settings.valid_guid(guid):
             return
+        if not automatic:
+            self.reconnect = None
+        retry = self.reconnect if automatic else None
         self._apply_saved_profile(guid)
         self.cancel.clear()
         profile = settings.get_profile(self.saved, guid)
         model = profile["model"]
         last_endpoint = profile.get("last_endpoint", "")
-        self.status.set(f"Đang tìm lại {model} trên mạng Wi-Fi nội bộ (kể cả khi IP hoặc cổng đã đổi)…")
+        self.status.set(f"Đang tìm lại {model} qua USB hoặc Wi-Fi nội bộ…")
 
         def work():
-            return self._find_paired_device(self._start_adb(), guid, 3, last_endpoint=last_endpoint)
+            adb = self._start_adb()
+            if profile["prefer_usb"]:
+                device = self._find_saved_usb(adb, guid)
+                if device:
+                    return device
+            device = self._find_paired_device(adb, guid, 3, last_endpoint=last_endpoint, strict=automatic)
+            return device or self._find_saved_usb(adb, guid)
 
         def done(device):
+            if automatic and self.reconnect is not retry:
+                return
             if not device or device.guid != guid:
-                self._show_pair_recovery()
-                self.status.set(
-                    f"Chưa xác minh được {model} trên Wi-Fi. Hãy nhận máy đang kết nối hoặc nhập IP:cổng kết nối rồi kiểm tra tên máy."
-                )
+                if automatic:
+                    self.status.set(f"Chưa tìm thấy {model}. Đang chờ thử lại.")
+                else:
+                    self._show_pair_recovery()
+                    self.status.set(f"Chưa xác minh được {model}. Kiểm tra USB hoặc Gỡ lỗi không dây.")
                 return
             self._show_pairing_result(device)
             self.use_device()
@@ -1379,15 +1456,22 @@ class App:
 
     def find_connected(self):
         self.cancel.clear()
-        self.status.set("Đang kiểm tra các điện thoại đã kết nối ADB không dây…")
+        self.status.set("Đang kiểm tra các điện thoại đã kết nối qua USB hoặc Wi-Fi…")
 
         def work():
             adb = self._start_adb()
             deadline = time.monotonic() + 6
             while not self.cancel.is_set() and time.monotonic() < deadline:
-                connected = adb.connected_wireless()
-                if connected:
-                    return [self._device(adb, serial) for serial in connected]
+                wired = adb.connected_usb()
+                wireless = adb.connected_wireless()
+                if wired or wireless:
+                    devices = [self._device(adb, serial, fallback_guid=usb_profile_guid(serial)) for serial in wired]
+                    known = {device.guid for device in devices if device.guid}
+                    for serial in wireless:
+                        device = self._device(adb, serial)
+                        if not device.guid or device.guid not in known:
+                            devices.append(device)
+                    return devices
                 self.cancel.wait(0.45)
             return []
 
@@ -1395,7 +1479,7 @@ class App:
             if len(devices) == 1:
                 self._show_pairing_result(devices[0])
             elif not devices:
-                self.status.set("Chưa thấy điện thoại nào đang kết nối ADB. Hãy kiểm tra trang Gỡ lỗi không dây trên máy.")
+                self.status.set("Chưa thấy điện thoại qua ADB. Kiểm tra cáp, quyền Gỡ lỗi USB hoặc Gỡ lỗi không dây.")
             else:
                 picker = tk.Toplevel(self.root)
                 picker.title("Chọn điện thoại")
@@ -1465,6 +1549,9 @@ class App:
             return session, Capture, None
 
         def done(result):
+            if generation != self.generation:
+                self.executor.submit(discard, result)
+                return
             if isinstance(result, Exception):
                 self.session_failed = True
                 if from_qr:
@@ -1473,9 +1560,6 @@ class App:
                                       tone="Danger", action="retry")
                 raise result
             session, controller, window = result
-            if generation != self.generation:
-                self.executor.submit(self._close_running, session, window)
-                return
             if session and session.closed.is_set():
                 self.executor.submit(self._close_running, session, window)
                 if from_qr:
@@ -1484,6 +1568,12 @@ class App:
                 self.status.set("Android vừa ngắt phiên ngay sau khi mở. Hãy kiểm tra lại kết nối rồi thử lại.")
                 return
             self.session, self.preview_process = session, window
+            self.reconnect = None
+            if self.host_panel:
+                if self.current and self.host_device == (self.current.guid or self.current.serial):
+                    self._rebind_host_panel(serial)
+                else:
+                    self.close_host_panel()
             self.preview_input_denied = input_denied
             if session:
                 session.set_clipboard_paused(bool(self.clip_paused_var.get()))
@@ -1587,6 +1677,11 @@ class App:
         phone = AndroidActions(self.adb, self.current.serial)
         self._submit(lambda: operation(phone), done)
 
+    def browse_phone_files(self, operation, done):
+        phone = AndroidActions(self.adb, self.current.serial)
+        future = self.bg_executor.submit(operation, phone)
+        future.add_done_callback(lambda result: self.inbox.put(("task_untracked", (done, result))))
+
     def open_shelf(self):
         if self.shelf:
             self.shelf.window.lift()
@@ -1626,7 +1721,11 @@ class App:
                            lambda _: self.status.set("Đã chép ảnh Android vào clipboard Windows."))
 
     def choose_android_app(self):
+        guid = self._target_guid()
+
         def show(packages):
+            if self._target_guid() != guid:
+                return
             picker = tk.Toplevel(self.root)
             picker.title("Mở ứng dụng Android")
             picker.transient(self.root)
@@ -1638,30 +1737,196 @@ class App:
 
             def refresh(*_):
                 apps.delete(0, "end")
+                pinned = settings.get_profile(self.saved, guid)["pinned_apps"]
+                matches.clear()
                 for package in packages:
                     if query.get().casefold() in package.casefold():
-                        apps.insert("end", package)
+                        matches.append(package)
+                        apps.insert("end", ("★ " if package in pinned else "") + package)
 
             def launch(_event=None):
                 selected = apps.curselection()
-                if selected:
-                    package = apps.get(selected[0])
+                if selected and self._target_guid() == guid:
+                    package = matches[selected[0]]
                     picker.destroy()
                     self.toggle_preview(package)
+
+            def pin():
+                selected = apps.curselection()
+                if not selected or not settings.valid_guid(guid) or self._target_guid() != guid:
+                    return
+                package = matches[selected[0]]
+                pins = settings.get_profile(self.saved, guid)["pinned_apps"]
+                if package in pins:
+                    pins = tuple(value for value in pins if value != package)
+                elif len(pins) >= 8:
+                    self.status.set("Bỏ ghim một ứng dụng để ghim ứng dụng mới.")
+                    return
+                else:
+                    pins += (package,)
+                self.saved = settings.update_profile(self.saved, guid, pinned_apps=pins)
+                with suppress(OSError):
+                    settings.write(self.saved)
+                refresh()
+                apps.selection_set(selected[0])
 
             apps.bind("<Double-Button-1>", launch)
             entry.bind("<Return>", launch)
             ttk.Button(picker, text="Mở ứng dụng", command=launch).pack(pady=8)
+            if settings.valid_guid(guid):
+                ttk.Button(picker, text="Ghim / bỏ ghim", command=pin).pack(pady=(0, 8))
+            matches = []
             query.trace_add("write", refresh)
             refresh()
             entry.focus_set()
 
         self._phone_action(lambda phone: phone.packages(), show)
 
+    def open_pinned_app(self):
+        guid = self._target_guid()
+        packages = settings.get_profile(self.saved, guid)["pinned_apps"]
+        if not packages:
+            self.choose_android_app()
+            return
+        menu = tk.Menu(self.root, tearoff=False)
+
+        def launch(package):
+            if self._target_guid() == guid:
+                self._phone_action(lambda phone: package in phone.packages(), lambda installed: (
+                    self.toggle_preview(package) if installed else self.status.set("Ứng dụng đã được gỡ khỏi điện thoại.")))
+
+        for package in packages:
+            menu.add_command(label=package, command=lambda value=package: launch(value))
+        menu.add_separator()
+        menu.add_command(label="Quản lý ứng dụng ghim", command=self.choose_android_app)
+        try:
+            menu.tk_popup(self.root.winfo_pointerx(), self.root.winfo_pointery())
+        finally:
+            menu.grab_release()
+
     def find_phone(self):
         self._phone_action(lambda phone: phone.ring(), lambda _: self.status.set(
             "Đã đánh thức điện thoại và gửi thông báo tìm máy. Âm báo theo cài đặt Android."
         ))
+
+    def open_host_panel(self):
+        if self.host_dialog:
+            self.host_dialog.lift()
+            return
+        if self.busy or not self.session or self.session.closed.is_set():
+            self.status.set("Kết nối Android trước khi mở Bảng hiệu năng.")
+            return
+        from .host_companion import HostCompanion
+
+        current = self.session
+        guid = self.current.guid or self.current.serial
+
+        def work():
+            from .agent_quota import AgentQuota
+            from .host_metrics import HostMetrics
+
+            quotas = AgentQuota()
+            try:
+                return HostCompanion(current.adb, current.serial, HostMetrics(), quotas)
+            except Exception:
+                quotas.close()
+                raise
+
+        def done(panel):
+            if self.session is not current or current.closed.is_set():
+                panel.deactivate()
+                self.executor.submit(panel.close)
+                return
+            self.host_panel = panel
+            self.host_device = guid
+            dialog = self.host_dialog = tk.Toplevel(self.root)
+            dialog.title("Bảng hiệu năng VietDesk")
+            dialog.protocol("WM_DELETE_WINDOW", self.close_host_panel)
+            body = ttk.Frame(dialog, padding=14)
+            body.pack(fill="both", expand=True)
+            note = ttk.Label(body, text="Mở app VietDesk trên điện thoại và quét mã này.", wraplength=320)
+            note.pack()
+            image = self.qr_image(panel.invitation())
+            qr = ttk.Label(body, image=image)
+            qr.image = image
+            qr.pack(pady=8)
+            ttk.Label(body, text="Quota hiển thị trên điện thoại").pack(anchor="w", pady=(6, 0))
+            for source in ("Claude Code", "Codex", "Antigravity"):
+                selected = tk.BooleanVar(master=dialog, value=False)
+                check = ttk.Checkbutton(body, text=source, variable=selected, command=(
+                    lambda name=source, flag=selected: panel.quotas.enable(name, flag.get())
+                ))
+                check.selection = selected
+                check.pack(anchor="w")
+            ttk.Button(body, text="Làm mới quota", command=panel.quotas.refresh).pack(pady=4)
+            displays = ttk.Frame(body)
+            displays.pack(pady=4)
+            ttk.Button(displays, text="Bật Display 3", command=self.start_display_share).pack(side="left")
+            ttk.Button(displays, text="Ngắt Display 3", command=self.stop_display_share).pack(side="left", padx=4)
+            ttk.Button(body, text="Dừng chia sẻ", command=self.close_host_panel).pack()
+
+            def refresh():
+                if self.host_panel is panel and panel.invitation():
+                    dialog.after(250, refresh)
+                elif self.host_panel is panel:
+                    qr.destroy()
+                    note.configure(text="Ứng dụng Android đã nhận lời mời.")
+
+            dialog.after(250, refresh)
+
+        self._submit(work, done, lambda panel: panel.close())
+
+    def start_display_share(self):
+        panel = self.host_panel
+        if self.busy or not panel or panel.display:
+            return
+        from .display_share import DisplayShare
+
+        def work():
+            display = DisplayShare()
+            display.start()
+            return display
+
+        def done(display):
+            if self.host_panel is panel and panel.set_display(display):
+                self.status.set("Đã bật Display 3. Mở Màn hình mở rộng trên Android.")
+            else:
+                self.executor.submit(display.close)
+
+        self._submit(work, done, lambda display: display.close())
+
+    def stop_display_share(self):
+        if self.host_panel:
+            display = self.host_panel.clear_display()
+            if display:
+                self.executor.submit(display.close)
+
+    def _rebind_host_panel(self, serial):
+        panel = self.host_panel
+
+        def work():
+            try:
+                panel.rebind(serial)
+                return True
+            except (OSError, RuntimeError, subprocess.TimeoutExpired):
+                return False
+
+        def done(ready):
+            if self.host_panel is panel and not ready:
+                self.status.set("Chưa khôi phục được đường hầm Bảng hiệu năng. Mở lại bảng để ghép lại.")
+
+        future = self.executor.submit(work)
+        future.add_done_callback(lambda result: self.inbox.put(("task_untracked", (done, result))))
+
+    def close_host_panel(self):
+        panel, self.host_panel = self.host_panel, None
+        self.host_device = None
+        if panel:
+            panel.deactivate()
+            self.executor.submit(panel.close)
+        if self.host_dialog:
+            self.host_dialog.destroy()
+            self.host_dialog = None
 
     def open_web_companion(self):
         if self.web_dialog:
@@ -2176,6 +2441,9 @@ class App:
         self.root.after(4000, timeout)
 
     def _forget_running(self):
+        if self.shelf:
+            self.shelf.close_file_picker()
+            self.shelf.pause_batch()
         self.close_web_companion()
         self.executor.submit(self.media.close_all)
         if self.dnd_guard.active:
@@ -2219,7 +2487,18 @@ class App:
 
     def stop_session(self):
         if self.busy:
+            if not self.reconnect:
+                return
+            self.reconnect = None
+            self.close_host_panel()
+            self.cancel.set()
+            self.generation += 1
+            self._release_saved_device()
+            self.status.set("Đã dừng kết nối lại.")
+            self._update()
             return
+        self.reconnect = None
+        self.close_host_panel()
         self.outage = None
         self.generation += 1
         running = self._forget_running()
@@ -2234,6 +2513,7 @@ class App:
         self.latest_otp = ""
         self._clear_otp_clipboard()
         self.close_web_companion()
+        self.close_host_panel()
         if self.shelf:
             self.shelf.close()
         if self.tray:

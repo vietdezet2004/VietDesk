@@ -452,6 +452,16 @@ def _device(app, parent):
     app.saved_device_combo = ttk.Combobox(app.saved_device_row, state="readonly", width=12)
     app.saved_device_combo.pack(fill="x", pady=(4, 0))
     app.saved_device_combo.bind("<<ComboboxSelected>>", app.on_saved_device_selected)
+    app.auto_reconnect_check = ttk.Checkbutton(
+        frame, text="Tự kết nối lại", variable=app.auto_reconnect_var,
+        command=app.on_reconnect_preferences_changed, style="Card.TCheckbutton",
+    )
+    app.auto_reconnect_check.pack(anchor="w", pady=(6, 0))
+    app.prefer_usb_check = ttk.Checkbutton(
+        frame, text="Ưu tiên USB", variable=app.prefer_usb_var,
+        command=app.on_reconnect_preferences_changed, style="Card.TCheckbutton",
+    )
+    app.prefer_usb_check.pack(anchor="w")
     app.remembered_button = _RoundedButton(frame, text="Kết nối lại điện thoại", command=app.connect_saved,
                                             style="Tile.TButton")
     app.confirm = _RoundedButton(frame, text="Dùng thiết bị này", command=app.use_device, style="Accent.TButton")
@@ -493,6 +503,8 @@ def _tools(app, parent):
         specs.extend((
             ("Chuyển tệp", app.open_shelf), ("Điều khiển laptop", app.open_web_companion),
             ("Chụp màn hình", app.copy_screenshot), ("Tìm điện thoại", app.find_phone),
+            ("Bảng hiệu năng", app.open_host_panel),
+            ("Ứng dụng ghim", app.open_pinned_app),
         ))
     buttons = _buttons(actions, specs, 3 if sys.platform == "win32" else 2, style="Quick.Tile.TButton")
     app.preview_button, app.compose_btn = buttons[:2]
