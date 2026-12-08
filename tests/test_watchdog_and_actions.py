@@ -194,6 +194,33 @@ class TrayOptionsTests(unittest.TestCase):
         self.assertIsNone(options["Ngắt kết nối"])
         self.assertIsNone(options["Tiếp tục Clipboard chung"])
 
+    def test_paired_host_dialog_can_hide_and_reopen_without_revoking(self):
+        app = App.__new__(App)
+        app.host_dialog = Mock()
+        app.host_panel = Mock()
+        app.host_panel.paired.return_value = True
+        app.close_host_panel = Mock()
+
+        app.dismiss_host_dialog()
+        app.open_host_panel()
+
+        app.host_dialog.withdraw.assert_called_once_with()
+        app.host_dialog.deiconify.assert_called_once_with()
+        app.host_dialog.lift.assert_called_once_with()
+        app.close_host_panel.assert_not_called()
+
+    def test_dismissing_an_unused_host_invitation_revokes_it(self):
+        app = App.__new__(App)
+        app.host_dialog = Mock()
+        app.host_panel = Mock()
+        app.host_panel.paired.return_value = False
+        app.close_host_panel = Mock()
+
+        app.dismiss_host_dialog()
+
+        app.host_dialog.withdraw.assert_not_called()
+        app.close_host_panel.assert_called_once_with()
+
 
 class ConfirmTargetTests(unittest.TestCase):
     def _qr_app(self):

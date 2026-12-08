@@ -28,17 +28,20 @@ class HostCompanionTests(unittest.TestCase):
 
     def test_pair_once_and_revoke_over_http(self):
         invite = self.panel.invitation().rsplit("/", 1)[1]
+        self.assertFalse(self.panel.paired())
         self.assertEqual(self.request("GET", "/snapshot")[0], 401)
         self.assertEqual(self.request("POST", "/pair", invite, host="example.com")[0], 403)
         self.metrics.sample.assert_not_called()
         code, reply = self.request("POST", "/pair", invite)
         self.assertEqual(code, 200)
+        self.assertTrue(self.panel.paired())
         self.assertEqual(self.request("POST", "/pair", invite)[0], 401)
         token = reply["token"]
         self.assertEqual(self.request("GET", "/snapshot", token)[1]["metrics"]["ram_total"], 8192)
         self.assertEqual(self.request("POST", "/disconnect", token)[0], 200)
         self.assertEqual(self.request("GET", "/snapshot", token)[0], 401)
         self.assertTrue(self.panel.expired())
+        self.assertFalse(self.panel.paired())
 
     def test_video_requires_authorization_and_desktop_activation(self):
         self.assertEqual(self.request("GET", "/display.ts")[0], 401)

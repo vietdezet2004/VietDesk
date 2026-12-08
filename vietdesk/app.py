@@ -332,6 +332,9 @@ class App:
             ))
         if latest_otp:
             items.append(("Chép mã OTP vừa nhận", self.copy_latest_otp))
+        if getattr(self, "host_panel", None):
+            items.append(("Mở Bảng hiệu năng", self.open_host_panel))
+            items.append(("Dừng chia sẻ Bảng hiệu năng", self.close_host_panel))
         items.extend([
             ("Mở khóa chuột ở laptop" if self.mouse_locked_var.get() else "Khóa chuột ở laptop",
              lambda: self._toggle_setting(self.mouse_locked_var, self.on_mouse_lock_changed)),
@@ -1811,6 +1814,7 @@ class App:
 
     def open_host_panel(self):
         if self.host_dialog:
+            self.host_dialog.deiconify()
             self.host_dialog.lift()
             return
         if self.busy or not self.session or self.session.closed.is_set():
@@ -1841,7 +1845,7 @@ class App:
             self.host_device = guid
             dialog = self.host_dialog = tk.Toplevel(self.root)
             dialog.title("Bảng hiệu năng VietDesk")
-            dialog.protocol("WM_DELETE_WINDOW", self.close_host_panel)
+            dialog.protocol("WM_DELETE_WINDOW", self.dismiss_host_dialog)
             body = ttk.Frame(dialog, padding=14)
             body.pack(fill="both", expand=True)
             note = ttk.Label(body, text="Mở app VietDesk trên điện thoại và quét mã này.", wraplength=320)
@@ -1863,18 +1867,30 @@ class App:
             displays.pack(pady=4)
             ttk.Button(displays, text="Bật Display 3", command=self.start_display_share).pack(side="left")
             ttk.Button(displays, text="Ngắt Display 3", command=self.stop_display_share).pack(side="left", padx=4)
-            ttk.Button(body, text="Dừng chia sẻ", command=self.close_host_panel).pack()
+            footer = ttk.Frame(body)
+            footer.pack(pady=(4, 0))
+            done_button = ttk.Button(footer, text="Xong · Ẩn cửa sổ", command=self.dismiss_host_dialog)
+            ttk.Button(footer, text="Dừng chia sẻ", command=self.close_host_panel).pack(side="right")
 
             def refresh():
-                if self.host_panel is panel and panel.invitation():
-                    dialog.after(250, refresh)
-                elif self.host_panel is panel:
+                if self.host_panel is not panel:
+                    return
+                if panel.paired():
                     qr.destroy()
-                    note.configure(text="Ứng dụng Android đã nhận lời mời.")
+                    note.configure(text="Đã kết nối. Chọn agent muốn chia sẻ rồi bấm Xong.")
+                    done_button.pack(side="left", padx=(0, 8))
+                else:
+                    dialog.after(250, refresh)
 
             dialog.after(250, refresh)
 
         self._submit(work, done, lambda panel: panel.close())
+
+    def dismiss_host_dialog(self):
+        if self.host_panel and self.host_panel.paired() and self.host_dialog:
+            self.host_dialog.withdraw()
+        else:
+            self.close_host_panel()
 
     def start_display_share(self):
         panel = self.host_panel

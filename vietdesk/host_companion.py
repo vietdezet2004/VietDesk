@@ -108,6 +108,10 @@ class HostCompanion:
             deadline = self.session_expires if self.token else self.invite_expires
             return self.inactive or time.monotonic() >= deadline
 
+    def paired(self):
+        with self.lock:
+            return bool(self.token and not self.inactive and time.monotonic() < self.session_expires)
+
     def request(self, method, path, token):
         with self.lock:
             now = time.monotonic()
