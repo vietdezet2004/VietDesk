@@ -5,12 +5,10 @@ import android.app.AlertDialog
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.res.Configuration
-import android.graphics.Bitmap
 import android.graphics.Color
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
-import android.provider.MediaStore
 import android.view.View
 import android.view.WindowManager
 import android.widget.Button
@@ -28,10 +26,7 @@ import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import androidx.media3.ui.PlayerView
-import com.google.zxing.BinaryBitmap
-import com.google.zxing.RGBLuminanceSource
-import com.google.zxing.common.HybridBinarizer
-import com.google.zxing.qrcode.QRCodeReader
+import com.google.zxing.integration.android.IntentIntegrator
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URI
@@ -186,26 +181,19 @@ class MainActivity : Activity() {
     private fun scan() {
         try {
             @Suppress("DEPRECATION")
-            startActivityForResult(Intent(MediaStore.ACTION_IMAGE_CAPTURE), 1)
+            IntentIntegrator(this).setDesiredBarcodeFormats(IntentIntegrator.QR_CODE)
+                .setPrompt("Đưa mã QR VietDesk vào khung")
+                .setBeepEnabled(false).setOrientationLocked(false).initiateScan()
         } catch (_: ActivityNotFoundException) {
             status.text = "Điện thoại chưa có ứng dụng camera để quét QR."
         }
     }
 
-    @Deprecated("Camera intent delivers a thumbnail through the platform activity result")
+    @Deprecated("Receives results from the embedded QR scanner")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != 1 || resultCode != RESULT_OK) return
         @Suppress("DEPRECATION")
-        val photo = data?.extras?.get("data") as? Bitmap
-        val value = runCatching {
-            requireNotNull(photo)
-            val pixels = IntArray(photo.width * photo.height)
-            photo.getPixels(pixels, 0, photo.width, 0, 0, photo.width, photo.height)
-            QRCodeReader().decode(BinaryBitmap(HybridBinarizer(
-                RGBLuminanceSource(photo.width, photo.height, pixels)
-            ))).text
-        }.getOrNull()
+        val value = IntentIntegrator.parseActivityResult(requestCode, resultCode, data)?.contents ?: return
         val match = value?.let { Regex("vietdesk://dashboard/(\\d{1,5})/([A-Za-z0-9_-]{32})").matchEntire(it) }
         val port = match?.groupValues?.get(1)?.toIntOrNull()
         if (match == null || port == null || port !in 1..65535) {

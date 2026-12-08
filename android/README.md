@@ -6,7 +6,7 @@ App đồng hành chạy trên Android 11 trở lên và nhận dữ liệu từ
 
 1. Cài JDK 17 trở lên và Android SDK Platform 35 trên máy build. Từ thư mục `android`, chạy `.\gradlew.bat assembleDebug` trên Windows. APK nằm ở `app/build/outputs/apk/debug/app-debug.apk`.
 2. Cài APK lên Android. Với cáp USB, bật **Gỡ lỗi USB**, cấp quyền khi Android hỏi, rồi dùng **Đã ghép / USB → Nhận máy đang kết nối** trong VietDesk. Với Wi‑Fi, dùng luồng ghép thiết bị hiện có.
-3. Trên Windows, mở **Dùng nhanh → Bảng hiệu năng**. Trên Android, bấm **Quét QR**, đưa mã trên laptop vào giữa khung rồi chụp. Mã mời dùng một lần. Đóng bảng trên Windows hoặc bấm **Dừng chia sẻ** để thu hồi phiên.
+3. Trên Windows, mở **Dùng nhanh → Bảng hiệu năng**. Trên Android, bấm **Quét QR**, cấp quyền camera khi được hỏi rồi đưa mã trên laptop vào khung quét. Mã mời dùng một lần. Đóng bảng trên Windows hoặc bấm **Dừng chia sẻ** để thu hồi phiên.
 4. Trong thẻ **Thiết bị** của VietDesk, chọn **Tự kết nối lại** theo từng điện thoại. Có thể bật thêm **Ưu tiên USB**. Sau khi laptop thức dậy hoặc ADB rớt, VietDesk thử nối lại hồ sơ vừa mất kết nối. **Ngắt kết nối** hủy các lần thử còn chờ.
 
 Trong app Android, **Bố cục** đổi thứ tự và chọn các ô. Bảng lấy mẫu CPU, RAM, ổ đĩa và mạng khoảng mỗi giây. GPU NVIDIA, VRAM và nhiệt độ GPU dùng `nvidia-smi` nếu có. Nhiệt độ ổ đĩa đọc từ các bộ đếm lưu trữ Windows hoặc LibreHardwareMonitor nếu nhà sản xuất cung cấp. Nhiệt độ CPU dùng cảm biến package/die từ LibreHardwareMonitor khi ứng dụng đó đang chạy và namespace WMI `root\LibreHardwareMonitor` khả dụng. Nếu có nhiều cảm biến cùng loại, bảng hiện nhiệt độ cao nhất đọc được. Các ô báo **Chưa có dữ liệu** khi nguồn không trả số đo.
