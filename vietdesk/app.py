@@ -179,6 +179,7 @@ class App:
         self.host_panel = None
         self.host_dialog = None
         self.host_device = None
+        self.host_after_pair = False
         self.region_selecting = False
         self.pending = None
         self.drag_offset = None
@@ -878,6 +879,8 @@ class App:
         can_media = bool(self.current and self.adb and not self.busy)
         for button in self.android_tools:
             button.configure(state="normal" if can_media else "disabled")
+        if sys.platform == "win32":
+            self.host_panel_button.configure(state="normal" if self.host_dialog or not self.busy else "disabled")
         self.preview_button.configure(
             text="Đóng cửa sổ điện thoại" if self.preview_process else "Xem và điều khiển",
             state="normal" if can_media else "disabled",
@@ -1122,7 +1125,7 @@ class App:
             self.status.set("Đã hủy phiên QR.")
             return
         if isinstance(result, Exception):
-            self._qr_feedback("Chưa ghép được điện thoại", "Kiểm tra Wi-Fi và Gỡ lỗi không dây, rồi tạo mã QR mới.",
+            self._qr_feedback("Chưa ghép được bằng QR", "Nếu điện thoại đã bật Gỡ lỗi không dây, thử Nhập mã 6 số.",
                               tone="Danger")
             raise result
         paired_guid = ""
@@ -1136,6 +1139,11 @@ class App:
         if device:
             self.paired_only = False
             self._apply_saved_profile(device.guid)
+            if self.host_after_pair:
+                self.host_after_pair = False
+                self.pairing.grid_remove()
+                self._open_host_for(self.adb, device)
+                return
             if from_qr:
                 self.use_device(from_qr=True)
                 return
@@ -1484,24 +1492,27 @@ class App:
             elif not devices:
                 self.status.set("Chưa thấy điện thoại qua ADB. Kiểm tra cáp, quyền Gỡ lỗi USB hoặc Gỡ lỗi không dây.")
             else:
-                picker = tk.Toplevel(self.root)
-                picker.title("Chọn điện thoại")
-                picker.transient(self.root)
-                picker.grab_set()
-                ttk.Label(picker, text="Có nhiều điện thoại trên mạng. Chọn đúng máy của bạn:", padding=10).pack()
-
-                def choose(device):
-                    picker.destroy()
-                    self._show_pairing_result(device)
-                    self._update()
-
-                for device in devices:
-                    ttk.Button(
-                        picker, text=f"{device.model} · {device.serial}", command=lambda d=device: choose(d)
-                    ).pack(fill="x", padx=10, pady=3)
-                ttk.Button(picker, text="Hủy", command=picker.destroy).pack(pady=8)
+                self._choose_connected_device(devices, self._show_pairing_result)
 
         self._submit(work, done)
+
+    def _choose_connected_device(self, devices, select):
+        picker = tk.Toplevel(self.root)
+        picker.title("Chọn điện thoại")
+        picker.transient(self.root)
+        picker.grab_set()
+        ttk.Label(picker, text="Chọn điện thoại muốn kết nối", padding=10).pack()
+
+        def choose(device):
+            picker.destroy()
+            select(device)
+            self._update()
+
+        for index, device in enumerate(devices, 1):
+            ttk.Button(picker, text=f"{index}. {device.model}", command=lambda value=device: choose(value)).pack(
+                fill="x", padx=10, pady=3
+            )
+        ttk.Button(picker, text="Hủy", command=picker.destroy).pack(pady=8)
 
     def use_device(self, *, from_qr=False):
         if not self.current or self.busy:
@@ -1817,13 +1828,43 @@ class App:
             self.host_dialog.deiconify()
             self.host_dialog.lift()
             return
-        if self.busy or not self.session or self.session.closed.is_set():
-            self.status.set("Kết nối Android trước khi mở Bảng hiệu năng.")
+        if self.busy:
             return
+        if self.current and self.adb:
+            self._open_host_for(self.adb, self.current)
+            return
+
+        self.status.set("Đang tìm điện thoại đã cấp quyền ADB qua Wi-Fi…")
+        guid = self._target_guid()
+        last_endpoint = settings.get_profile(self.saved, guid)["last_endpoint"]
+        self.cancel.clear()
+
+        def work():
+            adb = self._start_adb()
+            if settings.valid_guid(guid):
+                device = self._find_paired_device(adb, guid, 2, last_endpoint=last_endpoint, strict=True)
+                if device:
+                    return adb, [device]
+            return adb, [self._device(adb, serial) for serial in adb.reconnect_wireless()]
+
+        def done(result):
+            adb, devices = result
+            if not devices:
+                self.host_after_pair = True
+                self._open_pairing()
+                self.status.set("Chưa có điện thoại được cấp quyền qua Wi-Fi. Ghép bằng QR hoặc mã 6 số.")
+            elif len(devices) == 1 and (not guid or devices[0].guid == guid):
+                self._open_host_for(adb, devices[0])
+            else:
+                self._choose_connected_device(devices, lambda device: self._open_host_for(adb, device))
+
+        self._submit(work, done)
+
+    def _open_host_for(self, adb, device):
         from .host_companion import HostCompanion
 
-        current = self.session
-        guid = self.current.guid or self.current.serial
+        generation = self.generation
+        guid = device.guid or device.serial
 
         def work():
             from .agent_quota import AgentQuota
@@ -1831,18 +1872,19 @@ class App:
 
             quotas = AgentQuota()
             try:
-                return HostCompanion(current.adb, current.serial, HostMetrics(), quotas)
+                return HostCompanion(adb, device.serial, HostMetrics(), quotas)
             except Exception:
                 quotas.close()
                 raise
 
         def done(panel):
-            if self.session is not current or current.closed.is_set():
+            if self.generation != generation or self.quitting:
                 panel.deactivate()
                 self.executor.submit(panel.close)
                 return
             self.host_panel = panel
             self.host_device = guid
+            self.host_after_pair = False
             dialog = self.host_dialog = tk.Toplevel(self.root)
             dialog.title("Bảng hiệu năng VietDesk")
             dialog.protocol("WM_DELETE_WINDOW", self.dismiss_host_dialog)

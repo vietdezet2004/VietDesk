@@ -57,6 +57,24 @@ class PairingTests(unittest.TestCase):
         self.assertEqual(select_transport("adb-redmi-X._adb-tls-connect._tcp device", None, discovered,
                                           "192.168.1.9:40001"), "adb-redmi-X._adb-tls-connect._tcp")
 
+    def test_authenticated_wireless_ip_survives_missing_mdns(self):
+        ready = "192.168.1.9:40001 device\n192.168.1.8:40001 offline\nusb-fixture device"
+        self.assertEqual(wireless_transports(ready, []), ["192.168.1.9:40001"])
+
+    def test_reconnect_uses_only_discovered_connect_endpoints_and_verifies_transport(self):
+        adb = Adb.__new__(Adb)
+        adb.connected_wireless = Mock(return_value=[])
+        adb.services = Mock(return_value=services_from(
+            "adb-test _adb-tls-connect._tcp 192.168.1.9:40001\n"
+            "adb-other _adb-tls-connect._tcp 192.168.1.8:40001\n"
+            "pairing-test _adb-tls-pairing._tcp 192.168.1.9:40002"))
+        adb.connect = Mock(side_effect=lambda address: address)
+        adb.run = Mock(side_effect=["", RuntimeError("offline")])
+
+        self.assertEqual(adb.reconnect_wireless(), ["192.168.1.9:40001"])
+        self.assertEqual([call.args[0] for call in adb.connect.call_args_list],
+                         ["192.168.1.9:40001", "192.168.1.8:40001"])
+
 
 class ProtocolTests(unittest.TestCase):
     def test_vietnamese_clipboard_preserves_unicode(self):

@@ -509,6 +509,8 @@ def _tools(app, parent):
     buttons = _buttons(actions, specs, 3 if sys.platform == "win32" else 2, style="Quick.Tile.TButton")
     app.preview_button, app.compose_btn = buttons[:2]
     app.android_tools = buttons[2:]
+    if sys.platform == "win32":
+        app.host_panel_button = buttons[6]
     if app.wayland:
         app.compose_btn.grid_remove()
         _wrapped(quick, "Trên Wayland, dùng chuột và bàn phím trong cửa sổ điện thoại.")

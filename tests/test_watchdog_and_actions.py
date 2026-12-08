@@ -227,6 +227,7 @@ class ConfirmTargetTests(unittest.TestCase):
         app = App.__new__(App)
         app.cancel = threading.Event()
         app.saved = {}
+        app.host_after_pair = False
         app.status = Mock()
         app._hide_qr = Mock()
         app._qr_feedback = Mock()
@@ -234,6 +235,20 @@ class ConfirmTargetTests(unittest.TestCase):
         app.show_desk_page = Mock()
         app.use_device = Mock()
         return app
+
+    def test_dashboard_pairing_opens_host_without_starting_scrcpy(self):
+        app = self._qr_app()
+        app.host_after_pair = True
+        app.adb = Mock()
+        app.pairing = Mock()
+        app._open_host_for = Mock()
+        phone = Device("demo-fixture", "Android", "adb-demo-qr")
+
+        app._show_pairing_result((phone.guid, phone), from_qr=True)
+
+        app._open_host_for.assert_called_once_with(app.adb, phone)
+        app.use_device.assert_not_called()
+        self.assertFalse(app.host_after_pair)
 
     def test_verified_qr_starts_the_session_without_changing_page(self):
         app = self._qr_app()

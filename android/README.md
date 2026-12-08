@@ -5,7 +5,7 @@ App đồng hành chạy trên Android 11 trở lên và nhận dữ liệu từ
 ## Build và ghép nối
 
 1. Cài JDK 17 trở lên và Android SDK Platform 35 trên máy build. Từ thư mục `android`, chạy `.\gradlew.bat assembleDebug` trên Windows. APK nằm ở `app/build/outputs/apk/debug/app-debug.apk`.
-2. Cài APK lên Android. Với cáp USB, bật **Gỡ lỗi USB**, cấp quyền khi Android hỏi, rồi dùng **Đã ghép / USB → Nhận máy đang kết nối** trong VietDesk. Với Wi‑Fi, dùng luồng ghép thiết bị hiện có.
+2. Cài APK lên Android. Với cáp USB, bật **Gỡ lỗi USB**, cấp quyền khi Android hỏi, rồi dùng **Đã ghép / USB → Nhận máy đang kết nối** trong VietDesk. Với Wi‑Fi, bật **Gỡ lỗi không dây** trên Android. Bảng hiệu năng dùng lại kết nối Wi‑Fi đã cấp quyền và mở phần ghép máy nếu chưa thấy kết nối.
 3. Trên Windows, mở **Dùng nhanh → Bảng hiệu năng**. Trên Android, bấm **Quét QR**, cấp quyền camera khi được hỏi rồi đưa mã trên laptop vào khung quét. Mã mời dùng một lần.
 4. Trong thẻ **Thiết bị** của VietDesk, chọn **Tự kết nối lại** theo từng điện thoại. Có thể bật thêm **Ưu tiên USB**. Sau khi laptop thức dậy hoặc ADB rớt, VietDesk thử nối lại hồ sơ vừa mất kết nối. **Ngắt kết nối** hủy các lần thử còn chờ.
 

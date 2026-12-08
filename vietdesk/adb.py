@@ -104,6 +104,13 @@ def wireless_transports(devices, discovered):
     for item in discovered:
         if item.kind == CONNECT and item.address in online and mdns_serial(item) not in connected:
             connected.add(item.address)
+    duplicates = {item.address for item in discovered if item.kind == CONNECT and mdns_serial(item) in connected}
+    for serial in online - duplicates:
+        if ":" in serial:
+            try:
+                connected.add(endpoint(serial))
+            except ValueError:
+                pass
     return sorted(connected)
 
 
@@ -206,13 +213,29 @@ class Adb:
 
     def connected_wireless(self):
         devices = self.run("devices")
-        connected = wireless_transports(devices, [])
-        if len(connected) == len(online_from(devices)):
-            return connected
         try:
             return wireless_transports(devices, self.services())
         except (RuntimeError, subprocess.TimeoutExpired):
+            return wireless_transports(devices, [])
+
+    def reconnect_wireless(self):
+        """Try already-authorized ADB endpoints advertised on the local network."""
+        connected = self.connected_wireless()
+        if connected:
             return connected
+        try:
+            targets = dict.fromkeys(item.address for item in self.services() if item.kind == CONNECT)
+        except (OSError, RuntimeError, subprocess.TimeoutExpired):
+            return []
+        connected = set()
+        for address in targets:
+            try:
+                serial = self.connect(address)
+                self.run("shell", "true", serial=serial, timeout=3)
+            except (OSError, RuntimeError, ValueError, subprocess.TimeoutExpired):
+                continue
+            connected.add(serial)
+        return sorted(connected)
 
     def connected_usb(self):
         return usb_devices(self.run("devices"))
