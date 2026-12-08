@@ -11,6 +11,8 @@ App đồng hành chạy trên Android 11 trở lên và nhận dữ liệu từ
 
 Trong app Android, **Bố cục** đổi thứ tự và chọn các ô. Bảng lấy mẫu CPU, RAM, ổ đĩa và mạng khoảng mỗi giây. GPU NVIDIA, VRAM và nhiệt độ GPU dùng `nvidia-smi` nếu có. Nhiệt độ ổ đĩa đọc từ các bộ đếm lưu trữ Windows hoặc LibreHardwareMonitor nếu nhà sản xuất cung cấp. Nhiệt độ CPU dùng cảm biến package/die từ LibreHardwareMonitor khi ứng dụng đó đang chạy và namespace WMI `root\LibreHardwareMonitor` khả dụng. Nếu có nhiều cảm biến cùng loại, bảng hiện nhiệt độ cao nhất đọc được. Các ô báo **Chưa có dữ liệu** khi nguồn không trả số đo.
 
+Biểu đồ nhiệt độ giữ một phút số đo gần nhất trong phiên. Mỗi vòng quota hiện tỷ lệ còn lại thấp nhất trong các khung hiện có của agent. Chạm vào thẻ để xem tất cả các khung và giờ làm mới. Bấm **Xem giao diện mẫu** khi chưa ghép để thử bố cục với dữ liệu minh họa.
+
 ## Quota coding agent
 
 Trong cửa sổ **Bảng hiệu năng** trên Windows, chọn từng dịch vụ muốn chia sẻ. Có thể bấm **Làm mới quota**. Trên Android, mục **Cảnh báo quota** đặt ngưỡng cảnh báo khi app đang mở.
